@@ -21,6 +21,16 @@ models use their selected account. Refreshing the integration updates these rows
 changes the account's access programs.
 OpenCodex carries the logged-in main account's live model availability prompt onto bare native model rows.
 
+For built-in native models, a confirmed model list from the selected account also supplies the
+default and maximum context windows and support for reasoning-effort updates and experimental
+context. Configured window limits and compaction budgets still apply. A confirmed default above
+the shipped opt-in ceiling is preserved unless a configured limit lowers it. Repeated catalog
+updates preserve a lower compaction budget when the final context window stays the same.
+If the saved catalog has duplicate rows for a native model, the first row supplies that
+retained budget; later duplicates are removed without replacing the first row's setting.
+An advertised capability
+requires its normal Codex client settings and backend support.
+
 The proxy exposes one bare `openai` Codex-login route with Pool(default) and Direct account modes,
 plus `openai-apikey/<model>` for the configured API key. Pool includes main plus added accounts;
 Direct uses only the caller/main bearer. The routes do not fall back to one another. Shipped v1
@@ -571,6 +581,8 @@ On an authenticated loopback route, enable client-side compaction to keep V2 sub
 ocx system settings --client-compaction on   # or "codexClientCompaction": true in config.json
 ocx sync                                     # rewrites the active config (default: ~/.codex/config.toml); restart Desktop
 ```
+
+If the CLI reports `history_paginated_openai_provider_locked`, the preference was saved but the routing change was refused. To keep existing conversations resumable, keep client compaction and desktop authless off. Repeating the sync with the same settings will encounter the same refusal.
 
 The setting defaults to off. For authenticated loopback routing, OpenCodeX selects its existing
 dedicated provider form with `requires_openai_auth = true`. If `codexDesktopAuthless` is also
@@ -1212,6 +1224,8 @@ Certificates are restricted to TLS server authentication. If status shows `renew
 stop the service and close Codex, then renew the older certificate before starting again.
 The native API URL must match the proxy's actual listener address and port. IPv4 and IPv6
 loopback addresses are not interchangeable here; ambiguous `localhost` aliases are refused.
+When experimental context management is enabled, the managed `/backend-api/codex` base path
+also qualifies on that listener.
 Codex's automatic MCP connection refresh and configuration formatting do not invalidate
 observation. Model, authentication, profile and routing changes still require a fresh
 observation context; the service does not silently adopt those changes during a trial.
@@ -1534,7 +1548,7 @@ When an affected history store supports paginated records, a provider transition
 
 When returning to the root-override form, OpenCodex retains an existing `[model_providers.opencodex]` definition before committing the configuration, even if history preflight currently passes. This keeps older `opencodex` conversations resolvable if Codex migrates history after that commit or while the background worker starts. New conversations still use the selected root provider; explicit restore keeps its separate removal guards.
 
-`ocx restore`, `ocx stop` and `ocx uninstall` no longer refuse on `history_paginated_requires_native_writer`. They take every OpenCodex root routing key out and keep the `[model_providers.opencodex]` definition on disk, so conversations whose rows still name that provider keep resolving while plain `codex` stops pointing at the proxy. The result is reported as a partial restore that names the retained lines, and `ocx restore --remove-codex-provider-table` removes them too, after which those conversations stop opening.
+`ocx restore`, `ocx stop` and `ocx uninstall` no longer refuse on `history_paginated_requires_native_writer`. They remove OpenCodex's root routing keys, so `codex` stops using the proxy by default. They keep the `[model_providers.opencodex]` definition so conversations that still name it keep a provider that exists. Codex 0.166 and later open such a conversation only while `opencodex` is the current provider, so after the restore it reopens only once `opencodex` is selected as the provider again. If the retained table still points to the proxy, sending new requests from those conversations still requires the proxy to be reachable. The result is reported as a partial restore that names the retained lines, and `ocx restore --remove-codex-provider-table` removes them too, after which those conversations stop opening.
 
 Enabling the integration in its provider-table form on a home whose `openai`-tagged conversations Codex has already paginated used to be refused outright with `history_paginated_openai_requires_native_writer`: nothing was written and the integration stayed disabled. OpenCodex now completes that transition by keeping the managed root `openai_base_url` override beside the `[model_providers.opencodex]` table. Codex merges the override onto its built-in `openai` provider, so those conversations keep reaching the proxy without being relabeled and no rollout byte or thread row is touched. Only a routing form that requires the `x-opencodex-api-key` admission header still refuses, because Codex's built-in provider cannot carry that header; its message names the two settings that resolve it — route Codex through the loopback listener so the override can be retained, or set `syncResumeHistory` to `false` to accept that those conversations resume against Codex's own OpenAI endpoint.
 

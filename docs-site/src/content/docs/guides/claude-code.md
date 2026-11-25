@@ -541,6 +541,14 @@ The UI distinguishes uncertainty about whether settings still point at its proxy
 - Claude Code honours `HTTPS_PROXY`/`NODE_EXTRA_CA_CERTS` as documented for corporate proxies;
   a CLI release that stops doing so would stop routing, not break login.
 
+#### Preview before turning it on, and Claude homes
+
+When you turn the dashboard switch on, OpenCodex first lists the keys it would add or change in the default home's `settings.json` (for example `env.HTTPS_PROXY`, `env.NODE_EXTRA_CA_CERTS`, `env.NO_PROXY`) and waits for you to confirm. Values are never shown, and the preview writes nothing; cancelling, or a preview that fails, leaves the switch off and sends no change. The switch can still refuse afterwards while it starts the intercept or prepares its certificate and token. Scripts can read the same preview from `GET /api/claude-code/first-party/preview?enabled=true`.
+
+The switch only ever writes the default Claude home (`CLAUDE_CONFIG_DIR`, else `~/.claude`). If you keep other Claude homes, list them under `claudeCode.extraConfigDirs` (for example `ocx config set claudeCode.extraConfigDirs '["~/.claude-work"]' --json`) and the Claude Code page and **Connect → Client connections** show where each one routes. OpenCodex only reads those homes and never searches the disk for others.
+
+**Client connections** on the Connect overview shows, for Codex, Claude Code (per home) and Claude Desktop, where the client is wanted to go, where its files point now, who owns them, why the two differ, and which keys switching it back would change.
+
 #### Model picker in the CLI
 
 With the CLI first-party switch on and Claude routing enabled, start a new `claude` and open
@@ -1109,8 +1117,8 @@ The proxy translates every Anthropic Messages API request into the Codex Respons
 
 | Messages input | Responses output |
 | --- | --- |
-| Top-level `system` | `instructions` (text blocks joined with `\n\n`) |
-| `messages[].role: "system"` | Also folded into `instructions` |
+| Top-level `system` | `instructions` (text blocks joined with `\n\n`). For GPT-6.2 Sol and Astra via Codex login, sent as the first `developer` message so it can be cached. |
+| `messages[].role: "system"` | Translated to `developer` messages at their original positions. |
 | User text / image | `input_text` / `input_image` (base64 → data URL) |
 | Assistant text | `output_text` |
 | Assistant `tool_use` | `function_call` (`input` → JSON-stringified `arguments`) |
@@ -1329,6 +1337,10 @@ available route ids, aliases, and port. `PUT /api/claude-code` is partial and pr
 fields; `null` resets context/blocklist/compact-window values.
 
 ## Troubleshooting
+
+**Claude Code says Anthropic requires account verification** — Open the
+[Anthropic Verification Portal](https://portal.anthropic.com/verify) and sign in to the affected account.
+OpenCodex keeps the HTTP 403 and records `account_verification_required` in its request logs for this notice.
 
 ### Windows Desktop apply reports `client_lifecycle_lock_failed`
 
