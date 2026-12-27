@@ -19,6 +19,7 @@ import type { ModelRow } from "../../pages/models-shared";
 import ProviderModels from "./ProviderModels";
 import type { ProviderModelVisibility } from "../../provider-workspace/use-provider-model-visibility";
 import ProviderUsage from "./ProviderUsage";
+import AgyAccounts from "./AgyAccounts";
 import ProviderAuthPanel from "./ProviderAuthPanel";
 import type { CodexAccountPoolController } from "../../hooks/useCodexAccountPool";
 import ProviderSettings from "./ProviderSettings";
@@ -59,6 +60,7 @@ export default function ProviderDetails({
   accountLoadState,
   accountsFocusToken = 0,
   accountsFocusProvider = null,
+  accountsFocusAdd = false,
   settingsFocusToken = 0,
   settingsFocusProvider = null,
   settingsFocusField = null,
@@ -110,6 +112,8 @@ export default function ProviderDetails({
   accountsFocusToken?: number;
   /** Provider that owns the current accountsFocusToken; other providers ignore it. */
   accountsFocusProvider?: string | null;
+  /** The same request also asks for the add-account field (Antigravity CLI accounts). */
+  accountsFocusAdd?: boolean;
   /** When this token increases for settingsFocusProvider, switch to the Settings tab (deep link). */
   settingsFocusToken?: number;
   settingsFocusProvider?: string | null;
@@ -168,6 +172,7 @@ export default function ProviderDetails({
   // Pending until ProviderSettings has focused the control, so reopening Settings later does not
   // pull focus back to it.
   const [accountModeFocusToken, setAccountModeFocusToken] = useState(0);
+  const [addAccountFocusToken, setAddAccountFocusToken] = useState(0);
   const [mutationRevision, setMutationRevision] = useState(0);
   const registerSettingsSave = useCallback((save: (() => Promise<boolean>) | null) => {
     settingsSaveRef.current = save;
@@ -280,6 +285,7 @@ export default function ProviderDetails({
   if (scopedAccountsFocusToken !== seenAccountsFocusToken && !(scopedAccountsFocusToken && !authSurface)) {
     setSeenAccountsFocusToken(scopedAccountsFocusToken);
     if (scopedAccountsFocusToken && authSurface) {
+      setAddAccountFocusToken(accountsFocusAdd ? scopedAccountsFocusToken : 0);
       if (settingsDirty && tab === "settings") {
         setPendingLeave({ next: "accounts", targetKey: settingsTargetKey });
       } else {
@@ -299,6 +305,7 @@ export default function ProviderDetails({
     }
   }
   const clearAccountModeFocus = useCallback(() => setAccountModeFocusToken(0), []);
+  const clearAddAccountFocus = useCallback(() => setAddAccountFocusToken(0), []);
 
   const requestDeselect = useCallback(() => {
     if (settingsDirty && tab === "settings") {
@@ -482,7 +489,9 @@ export default function ProviderDetails({
             {...(onRefreshQuota ? { onRefreshQuota } : {})}
           />
         )}
-        {tab === "accounts" && (
+        {tab === "accounts" && authSurface === "agy-accounts" && <AgyAccounts key={JSON.stringify([targetKey, apiBase, item.name])} apiBase={apiBase} provider={item.name} targetKey={targetKey}
+          addFocusToken={addAccountFocusToken} onAddFocused={clearAddAccountFocus} />}
+        {tab === "accounts" && authSurface !== "agy-accounts" && (
           <ProviderAuthPanel
             key={JSON.stringify([targetKey, apiBase, item.name])}
             item={item}

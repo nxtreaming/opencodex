@@ -1,7 +1,13 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
+pub mod acp_fallback;
+mod acp_fallback_wire;
+pub mod acp_quota;
+mod attach_plan;
+pub mod build_identity;
 pub mod cli;
 pub mod codex_home;
+mod codex_routing;
 pub mod codex_settings;
 pub mod daemon;
 pub mod http_wire;
@@ -13,6 +19,7 @@ pub mod parity;
 pub mod platform;
 pub mod relay;
 pub mod relay_auth;
+pub mod replant;
 pub mod routes;
 pub mod state;
 pub mod test_hooks;

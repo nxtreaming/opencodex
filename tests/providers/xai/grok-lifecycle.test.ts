@@ -121,7 +121,9 @@ describe("Grok fence lifecycle wiring", () => {
     expect(stopFn).toContain("const restoreBlocked = ownershipBlocked || inheritedBlocks || nativeRestoreHandledByProxy || stoppingSibling || connectedClientSkip !== null;");
     expect(stopFn).toContain("if (!restoreBlocked && boundary === \"restore\") {");
     expect(stopFn).toContain("await restoreSharedClientStateAfterStop(reportRetainedCodexProviderTable)");
-    expect(restoreFn).toContain("restoreNativeCodexAsync({ withWriteGuard: guard.run })");
+    const nativeCall = sliceFn(restoreFn, "deps?.restoreCodex ?? restoreNativeCodexAsync", "if (guard.boundary()");
+    expect(nativeCall).toContain("stopping: true");
+    expect(nativeCall).toContain("withWriteGuard: guard.run");
     expect(restoreFn).toContain("guard.run(() => stripGrokConfig())");
     expect(restoreFn).not.toContain("revertSystemEnv()");
     expect(restoreFn).toContain("stripGrokConfig()");
@@ -341,10 +343,11 @@ describe("Grok fence lifecycle wiring", () => {
     expect(launcherSource).not.toContain('"pending-teardown.json"');
     expect(launcherSource).toContain("serviceWasInstalled || hasRuntimeState || hasPendingTeardown");
     // Checked AFTER the stop too: a quarantined receipt lets the stop succeed, so a
-    // pre-stop check alone let the retry install over a teardown that never ran.
-    expect(launcherSource).toContain("teardownOutstanding: hasPendingTeardownIn(readdirSync, configDir())");
+    // pre-stop check alone let the retry install over a teardown that never ran. Keep the
+    // result for both the decision and the recovery gate rather than probing twice.
+    expect(launcherSource).toContain("const teardownOutstanding = hasPendingTeardownIn(readdirSync, configDir());");
     const updateSource2 = readFileSync(repoPath("src", "update", "index.ts"), "utf8");
-    expect(updateSource2).toContain("teardownOutstanding: pendingTeardownOutstanding()");
+    expect(updateSource2).toContain("const teardownOutstanding = pendingTeardownOutstanding();");
     const decisionSource = readFileSync(repoPath("src", "update", "stop-decision.mjs"), "utf8");
     // The gate has exactly two exemptions, both the child saying it kept its own receipt on
     // purpose: after the Codex history preflight refused (#4718), and when an update hands
@@ -371,7 +374,9 @@ describe("Grok fence lifecycle wiring", () => {
     // Config or catalog failure is a real teardown failure - a client reads those. Only a
     // history-only failure is separable, and it still surfaces (#3008).
     expect(restoreFn).toContain('artifacts.config.state === "failed" || artifacts.catalog.state === "failed"');
-    expect(restoreFn).toContain("else other = true");
+    const failure = sliceFn(restoreFn, "const classified = classifyCodexRestoreFailure(result)", "failures.push(classified)");
+    expect(failure).toContain('classified.step === "codex-config"');
+    expect(failure).toContain("other = true");
     expect(restoreFn).toContain("console.error(`⚠️  ${result.message}`)");
     expect(stopFn).toContain("if (restore.other) stopFailed = true");
   });

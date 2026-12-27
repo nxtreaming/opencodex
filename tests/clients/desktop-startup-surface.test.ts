@@ -156,6 +156,14 @@ describe("desktop startup surface", () => {
     expect(sidecar).toContain("CommandEvent::Terminated(payload)");
   });
 
+  test("the bundled runtime inherits the desktop's delegation override unchanged", () => {
+    const sidecar = code(SIDECAR);
+    const start = sidecar.slice(sidecar.indexOf("pub fn start("), sidecar.indexOf("command.spawn()"));
+    // A value written here would override the saved setting for every desktop user.
+    expect(start).not.toContain("OCX_AGY_ACP_DELEGATION");
+    expect(start).not.toContain("env_clear");
+  });
+
   test("the child's exit code is what ends the wait early", () => {
     const wait = startup.indexOf("Phase::Waiting, None);");
     expect(wait).toBeGreaterThan(-1);

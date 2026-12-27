@@ -143,6 +143,15 @@ describe("enabling CLI first-party", () => {
       .toMatchObject({ ok: false, reason: "intercept_disabled" });
   });
 
+  test("an unavailable default intercept port blocks enable previews but permits removal", () => {
+    const high = cfg({ port: 65535 });
+    for (const [live, persisted] of [[high, cfg()], [cfg(), high]] as const) {
+      expect(previewClaudeFirstPartySettings({ live, persisted, enabled: true, options: options() }))
+        .toMatchObject({ ok: false, reason: "intercept_disabled" });
+    }
+    expect(previewClaudeFirstPartySettings({ live: high, persisted: high, enabled: false, options: options() }).ok).toBe(true);
+  });
+
   test("the preview never creates the proxy token or the local CA", () => {
     previewClaudeFirstPartySettings({ live: cfg(), persisted: cfg(), enabled: true, options: options() });
     expect(existsSync(claudeInterceptProxyTokenPath(root))).toBe(false);
@@ -151,6 +160,15 @@ describe("enabling CLI first-party", () => {
 });
 
 describe("turning CLI first-party off", () => {
+  test("a missing receipt is optional and an oversized receipt makes the preview unreadable", () => {
+    writeEnv({ NODE_EXTRA_CA_CERTS: claudeInterceptCaCertPath(root) });
+    const config = cfg({ cli: true, desktopMode: "gateway" });
+    const input = { live: config, persisted: config, enabled: false, options: options() };
+    expect(previewClaudeFirstPartySettings(input).ok).toBe(true);
+    writeFileSync(join(claudeHome, "opencodex-no-proxy.json"), "{}".padEnd(2 * 1024 * 1024 + 1025));
+    expect(previewClaudeFirstPartySettings(input)).toMatchObject({ ok: false, reason: "unreadable" });
+  });
+
   test("a CLI-only env is removed, restoring NO_PROXY from its receipt", () => {
     expect(realSwitch(cfg({ desktopMode: "gateway" }), cfg({ desktopMode: "gateway" }), true).ok).toBe(true);
     const on = cfg({ cli: true, desktopMode: "gateway" });

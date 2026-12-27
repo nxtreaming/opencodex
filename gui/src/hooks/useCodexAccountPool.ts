@@ -1,7 +1,9 @@
+import { parseHardLockOverrides, parseHardLockWindows } from "../main-hard-lock-parse";
 import { readUsageResponseJson, usageSummary30dResourceKey } from "../usage-summary-resource";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createBoundedFetch } from "../bounded-fetch";
 import { startVisibilityPoll } from "../visibility-poll";
+import { useQuotaPollingCadence } from "../quota/use-quota-clock";
 import { normalizeAccountPriority } from "../account-priority";
 import { useKeyedClientResource } from "../client-resource";
 import { isApiTargetCaptureCurrent, targetFetch, type ApiTargetCapture } from "../api";
@@ -27,6 +29,10 @@ import {
  */
 
 export interface MainAccountHardLockStatus {
+  configIssues?: string[];
+  windows?: { kind: "short" | "long"; period: "short" | "weekly" | "monthly"; state: "ready" | "blocked" | "unknown" | "reset-passed" | "unlocked"; percent?: number; threshold: number; resetAt?: number; unlockedBy?: "override" | "use-remaining" | "credits" }[];
+  overrides?: { window: "short" | "long"; resetAt?: number; expiresAt: number; suspended?: true }[];
+  recheck?: true;
   thresholds?: { short: number; long: number };
   window?: "short" | "long";
   externalUsage?: { window: "short" | "long"; fromPercent: number; toPercent: number; observedAt: number };
@@ -37,7 +43,7 @@ export interface MainAccountHardLockStatus {
 }
 
 /** The server defaults, used whenever the management payload does not carry a usable pair. */
-export const DEFAULT_MAIN_HARD_LOCK_THRESHOLDS = { short: 90, long: 98 } as const;
+export const DEFAULT_MAIN_HARD_LOCK_THRESHOLDS = { short: 98, long: 98 } as const;
 
 /**
  * The thresholds as UI copy may show them. The management API is trusted for shape but not
@@ -62,11 +68,13 @@ export interface CodexCredits {
 
 export interface CodexAccountEntry {
   id: string;
+  upstreamAccountKey?: string;
   email: string;
   alias?: string;
   /** Stable non-PII identity shared with Logs and per-account usage aggregation. */
   logLabel?: string;
   plan?: string;
+  ultraFast?: { allowed: boolean; models?: string[] };
   /** Required, not optional: the API always distinguishes the app-login row. */
   isMain: boolean;
   /** Persisted routing exclusion. Paused accounts remain visible but cannot be selected. */
@@ -441,6 +449,7 @@ export function useCodexAccountPool(apiBase: string, enabled = true, targetKey?:
               const available = quotaAutoRefreshAvailability(account.quota);
               return {
                 ...account,
+                ...(account.mainAccountHardLock ? { mainAccountHardLock: { ...account.mainAccountHardLock, windows: parseHardLockWindows(account.mainAccountHardLock.windows), overrides: parseHardLockOverrides(account.mainAccountHardLock.overrides) } } : {}),
                 ...(logLabel ? { logLabel } : {}),
                 priority: normalizeAccountPriority(account.priority),
                 autoSwitchThresholdOverride: normalizeAccountAutoSwitchThreshold(
@@ -573,12 +582,14 @@ export function useCodexAccountPool(apiBase: string, enabled = true, targetKey?:
     };
   }, [enabled, needsQuotaFill, pauseCount, load]);
 
-  // Background refresh, suspended while any pause lease is held — and fully paused
-  // (no timer, no traffic) while the tab is hidden.
+  // Background refresh, suspended while any pause lease is held, honoring `QuotaLiveRefreshSetting`
+  // with a 30s safety floor, and fully paused (no timer, no traffic) while the tab is hidden.
+  const pollIntervalMs = useQuotaPollingCadence({ floorSeconds: Math.round(REFRESH_INTERVAL_MS / 1000) });
   useEffect(() => {
     if (!enabled || pauseCount > 0) return;
-    return startVisibilityPoll(() => { if (pauseTokensRef.current!.size === 0) void load(); }, REFRESH_INTERVAL_MS);
-  }, [enabled, load, pauseCount]);
+    if (pollIntervalMs === undefined) return;
+    return startVisibilityPoll(() => { if (pauseTokensRef.current!.size === 0) void load(); }, pollIntervalMs);
+  }, [enabled, load, pauseCount, pollIntervalMs]);
 
   const pauseRefresh = useCallback((): PauseToken => {
     const token = {} as PauseToken;

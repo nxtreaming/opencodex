@@ -26,7 +26,7 @@ import { cn } from "./lib/utils";
  * `aria-describedby` is absent, so every untouched bare `Switch` would have been
  * announced twice with a description that repeats its own name.
  */
-export function Switch({ on, mixed, onClick, disabled, label, showLabel = false, title }: { on: boolean; mixed?: boolean; onClick: () => void; disabled?: boolean; label?: string; showLabel?: boolean; title?: string }) {
+export function Switch({ on, mixed, onClick, disabled, label, showLabel = false, title, describedBy }: { on: boolean; mixed?: boolean; onClick: () => void; disabled?: boolean; label?: string; showLabel?: boolean; title?: string; /** Id of visible text that explains the control. */ describedBy?: string }) {
   const labeled = showLabel && !!label;
   // ARIA switches are binary. Controls that can represent a mixed bulk selection
   // retain toggle-button semantics for all three states.
@@ -39,6 +39,7 @@ export function Switch({ on, mixed, onClick, disabled, label, showLabel = false,
       aria-checked={triState ? undefined : on}
       aria-pressed={triState ? (mixed ? "mixed" : on) : undefined}
       aria-label={labeled ? undefined : (label ?? (on ? "enabled" : "disabled"))}
+      aria-describedby={describedBy}
       title={title}>
       <span className="knob" />
       {labeled ? <span className="switch-labeled-text text-label muted">{label}</span> : null}
@@ -497,11 +498,14 @@ export function EmptyState({ icon, title, children, className, style }: { icon?:
 }
 
 /* Hover/focus tooltip — styled replacement for the native `title` attribute. */
-export function Tooltip({ content, children, side = "top", maxWidth = 280 }: {
+export function Tooltip({ content, children, side = "top", maxWidth = 280, as: Trigger = "button", triggerClassName, triggerStyle }: {
   content: ReactNode;
   children: ReactNode;
   side?: "top" | "bottom" | "left" | "right";
   maxWidth?: number;
+  as?: "button" | "span";
+  triggerClassName?: string;
+  triggerStyle?: CSSProperties;
 }) {
   const [open, setOpen] = useState(false);
   const tipId = useId();
@@ -518,9 +522,9 @@ export function Tooltip({ content, children, side = "top", maxWidth = 280 }: {
   useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
 
   return (
-    <button
-      type="button"
-      className="ocx-tooltip"
+    <Trigger
+      {...(Trigger === "button" ? { type: "button" } : { tabIndex: 0 })}
+      className={cn("ocx-tooltip", triggerClassName)}
       onMouseEnter={show}
       onMouseLeave={hide}
       onFocus={show}
@@ -529,7 +533,7 @@ export function Tooltip({ content, children, side = "top", maxWidth = 280 }: {
         if (event.key === "Escape") hide();
       }}
       aria-describedby={open ? tipId : undefined}
-      style={{ display: "inline", border: 0, background: "transparent", padding: 0, margin: 0, color: "inherit", font: "inherit", cursor: "inherit" }}
+      style={{ display: "inline", border: 0, background: "transparent", padding: 0, margin: 0, color: "inherit", font: "inherit", cursor: "inherit", ...triggerStyle }}
     >
       {children}
       {open && (
@@ -537,6 +541,6 @@ export function Tooltip({ content, children, side = "top", maxWidth = 280 }: {
           {content}
         </span>
       )}
-    </button>
+    </Trigger>
   );
 }

@@ -16,6 +16,7 @@ export type IntegrationTab =
   | "overview"
   | "keys"
   | "codex"
+  | "orca"
   | "claude"
   | "claudeDesktop"
   | "grok"
@@ -33,6 +34,7 @@ export const TABS: readonly TabDefinition[] = [
   { id: "overview", hash: "integrations", labelKey: "integrations.tab.overview" },
   { id: "keys", hash: "integrations/keys", labelKey: "integrations.tab.keys" },
   { id: "codex", hash: "integrations/codex", labelKey: "integrations.tab.codex" },
+  { id: "orca", hash: "integrations/orca", labelKey: "integrations.tab.orca" },
   // Claude keeps its own #claude/* hashes; Integrations maps that family onto this tab.
   { id: "claude", hash: "claude", labelKey: "nav.claude" },
   // Its own Connect tab; the hash is the one the Desktop sub-tab always had.
@@ -64,6 +66,8 @@ export const TABS: readonly TabDefinition[] = [
   { id: "kilo", hash: "integrations/kilo", labelKey: "integrations.tab.kilo" },
   { id: "droid", hash: "integrations/droid", labelKey: "integrations.tab.droid" },
   { id: "t3code", hash: "integrations/t3code", labelKey: "integrations.tab.t3code" },
+  { id: "github-copilot-app", hash: "integrations/github-copilot-app", labelKey: "integrations.tab.githubCopilotApp" },
+  { id: "github-copilot", hash: "integrations/github-copilot", labelKey: "integrations.tab.githubCopilot" },
 ] as const;
 
 export const FILE_CLIENTS = new Set<FileIntegrationClientId>([
@@ -91,4 +95,6 @@ export const FILE_CLIENTS = new Set<FileIntegrationClientId>([
   "workbuddy",
   "workbuddy-ai",
   "t3code",
+  "github-copilot-app",
+  "github-copilot",
 ]);

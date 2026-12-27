@@ -14,6 +14,7 @@ import { reconcileCodexQuotaAccounts } from "../codex/quota";
 import { reconcileQuotaRecovery, sweepExpiredQuotaRecovery } from "../codex/quota-401-recovery";
 import { bindUpstreamRequestCompressionConfig } from "../server/responses/request-compression";
 import { bindWorkflowBudgetConfig } from "./workflow-budget-config";
+import { setReplayRefusalRetryable } from "./upstream-retry";
 import {
   listLiveCodexAccountIds,
   reconcileCodexRoutingHealth,
@@ -47,7 +48,13 @@ import { reconcileGuardianBackoff } from "../oauth/token-guardian";
 import { sweepExpiredApiKeyCooldowns } from "../providers/key-failover";
 import { reconcileApiKeyCooldownGenerations } from "../providers/api-key-cooldowns";
 import { reconcileProviderRequestPacing } from "../providers/request-pacing";
-import { sweepAbandonedResponseStateTemps, sweepExpiredResponseStates, sweepOrphanedResponseSpills } from "../responses/state";
+import {
+  configureResponseStatePersistence,
+  resolveResponseStatePersistence,
+  sweepAbandonedResponseStateTemps,
+  sweepExpiredResponseStates,
+  sweepOrphanedResponseSpills,
+} from "../responses/state";
 import { sweepExpiredAntigravityReplay } from "../adapters/google-antigravity-replay";
 import { reconcileProviderAccountQuotaRows } from "../providers/quota";
 import { reconcileRouterWarningMemos } from "../router";
@@ -88,8 +95,11 @@ export function setLiveStateStoreConfig(config: OcxConfig): void {
   // never come through here, so the outbound compression opt-in follows the running server only.
   bindUpstreamRequestCompressionConfig(config);
   bindUpstreamHistorySlimConfig(config);
+  configureResponseStatePersistence(resolveResponseStatePersistence(config.responseStatePersistence));
   bindCodexWsIncrementalConfig(config);
   bindWorkflowBudgetConfig(config);
+  // Bind the persisted refusal policy on startup; live Settings writes also update it.
+  setReplayRefusalRetryable(config.replayRefusalRetryable === true);
   notifyLiveConfigObservers(config);
 }
 
@@ -106,7 +116,10 @@ export function reconcileLiveStateStores() {
 
 export function buildGenerationContext(): GenerationContext {
   if (!liveServerConfig) throw new Error("live server config is not installed");
-  const providerNames = new Set(Object.keys(liveServerConfig.providers));
+  const providerNames = new Set([
+    ...Object.keys(liveServerConfig.providers),
+    ...Object.keys(liveServerConfig.codexAccountNamespaces ?? {}),
+  ]);
   const oauthAccountKeys = new Set(listLiveOAuthAccountKeys(providerNames));
   if (configuredAnthropicInstance(liveServerConfig, "anthropic2") !== "anthropic2") {
     for (const key of oauthAccountKeys) if (key.startsWith("anthropic2\0")) oauthAccountKeys.delete(key);

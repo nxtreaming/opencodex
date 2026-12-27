@@ -1,4 +1,4 @@
-/** Configuration rules for the Antigravity ACP provider (plan 080, B2/R2-1). */
+/** Configuration rules for the local ACP providers: Antigravity (plan 080, B2/R2-1) and Mistral Vibe (#9569). */
 import { describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,6 +9,9 @@ import { warnAndBackupInvalidConfig } from "../../src/config/salvage";
 import { installIsolatedCodexHome } from "../helpers/isolated-codex-home";
 import { removeTreeAfterBackgroundWork } from "../helpers/remove-tree";
 import { AGY_ACP_PROVIDER_ID, agyAcpConfigIssues, selectorCandidateProviders } from "../../src/config/schema/agy-acp-references";
+import { localAcpProvidersUnattendedTargetIssues, vibeAcpConfigIssues } from "../../src/config/schema/vibe-acp-references";
+import { deriveKeyLoginMap } from "../../src/providers/derive";
+import { validateApiKey } from "../../src/oauth/key-providers";
 import { AGY_ACP_DEFAULT_MODEL, AGY_ACP_SEED_MODELS } from "../../src/providers/registry/agy-acp-models";
 import { PROVIDER_REGISTRY } from "../../src/providers/registry";
 import { AGY_ACP_MIN_VERSION } from "../../src/adapters/agy-acp/binary";
@@ -16,7 +19,8 @@ import { previewRouteModel } from "../../src/router";
 import type { OcxConfig } from "../../src/types";
 import { repoPath } from "../helpers/repo-root";
 
-const acp = { adapter: "agy-acp", baseUrl: "https://antigravity.google/docs/cli/acp", models: ["gemini-3.8-flash"] };
+/** The row with the operator opt-out saved; the selector rules below apply only to it. */
+const acp = { adapter: "agy-acp", baseUrl: "https://antigravity.google/docs/cli/acp", models: ["gemini-3.8-flash"], restrictToLocalInteractive: true };
 const google = { adapter: "google", baseUrl: "https://generativelanguage.googleapis.com", apiKey: "${keychain:ocx-test-google}", models: ["gemini-3.8-flash", "gemini-4-argon"] };
 
 function config(extra: Record<string, unknown> = {}, providers: Record<string, unknown> = {}): OcxConfig {
@@ -50,7 +54,7 @@ describe("antigravity-acp configuration", () => {
       const aliasKey = "sk-proj-" + "q".repeat(44);
       const key = "fixture.opaque-key";
       const raw = config({}, { "local-agy": {
-        ...acp, apiKey: key, defaultModel: "claude-opus", models: ["claude-opus", ...acp.models, "gpt-example"],
+        ...acp, apiKey: key, defaultModel: "gpt-example", models: ["gpt-example", ...acp.models, "deepseek-example"],
         modelAliases: { [aliasKey]: "ignored", "gemini-3.8-flash": "local-flash" },
       } });
       expect(messages(validateConfigCandidate(raw))).toContain("providers.local-agy.apiKey");
@@ -252,10 +256,10 @@ describe("antigravity-acp configuration", () => {
     expect(validateConfigCandidate(config({}, { "antigravity-acp": { ...acp, apiKey: "" } })).ok).toBe(true);
   });
 
-  test("Gemini models and aliases only, on the canonical row and on a custom agy-acp row", () => {
-    expect(messages(validateConfigCandidate(config({}, { "antigravity-acp": { ...acp, models: ["claude-opus-5-5"] } })))).toContain("Gemini models only");
-    expect(messages(validateConfigCandidate(config({}, { "my-agy": { ...acp, models: ["gpt-6-sol"] } })))).toContain("Gemini models only");
-    expect(messages(validateConfigCandidate(config({}, { "antigravity-acp": { ...acp, modelAliases: { "claude-x": "cx" } } })))).toContain("Gemini models only");
+  test("Gemini and Claude models and aliases only, on the canonical row and on a custom agy-acp row", () => {
+    expect(validateConfigCandidate(config({}, { "antigravity-acp": { ...acp, models: ["claude-opus-5-5"] } })).ok).toBe(true);
+    expect(messages(validateConfigCandidate(config({}, { "my-agy": { ...acp, models: ["gpt-6-sol"] } })))).toContain("Gemini and Claude models only");
+    expect(messages(validateConfigCandidate(config({}, { "antigravity-acp": { ...acp, modelAliases: { "gpt-x": "gx" } } })))).toContain("Gemini and Claude models only");
     // A stale canonical row saved with another adapter is still the ACP provider.
     expect(messages(validateConfigCandidate(config({}, { "antigravity-acp": { ...acp, adapter: "google", apiKey: "AIza-test" } })))).toContain("uses the CLI's own sign-in");
   });
@@ -388,10 +392,13 @@ describe("antigravity-acp configuration", () => {
     const row = PROVIDER_REGISTRY.find(entry => entry.id === AGY_ACP_PROVIDER_ID);
     expect(row?.models).toEqual([...AGY_ACP_SEED_MODELS]);
     expect(row?.defaultModel).toBe(AGY_ACP_DEFAULT_MODEL);
+    expect(AGY_ACP_SEED_MODELS).toContain("gemini-helium");
+    expect(row?.models).toContain("gemini-helium");
+    expect(row?.modelContextWindows?.["gemini-helium"]).toBe(1_048_576);
   });
 
   test("seeded ACP IDs are known for explicit routes and conservatively refused as unattended candidates", () => {
-    const bare = { adapter: "agy-acp", baseUrl: "https://antigravity.google/docs/cli/acp" };
+    const bare = { adapter: "agy-acp", baseUrl: "https://antigravity.google/docs/cli/acp", restrictToLocalInteractive: true };
     const providers = { "antigravity-acp": bare, google: { ...google, models: ["gemini-3.8-flash"] } };
     const candidate = config({}, providers);
     expect(previewRouteModel(candidate, "gemini-4-argon").providerName).toBe("google");
@@ -402,13 +409,13 @@ describe("antigravity-acp configuration", () => {
   });
 
   test("custom ACP model IDs and case-folded aliases participate in unattended validation", () => {
-    const bare = { adapter: "agy-acp", baseUrl: "https://antigravity.google/docs/cli/acp" };
+    const bare = { adapter: "agy-acp", baseUrl: "https://antigravity.google/docs/cli/acp", restrictToLocalInteractive: true };
     expect(messages(validateConfigCandidate(config({ subagentModelFallback: ["gemini-9-custom"] }, { "my-agy": { ...bare, defaultModel: "gemini-9-custom" } })))).toContain("cannot be a subagent fallback");
     expect(messages(validateConfigCandidate(config({
       subagentModelFallback: ["gemini-9-extra"],
       customModels: [{ provider: "antigravity-acp", modelId: "gemini-9-extra" }],
     })))).toContain("cannot be a subagent fallback");
-    expect(messages(validateConfigCandidate(config({ customModels: [{ provider: "antigravity-acp", modelId: "claude-x" }] })))).toContain("Gemini models only");
+    expect(messages(validateConfigCandidate(config({ customModels: [{ provider: "antigravity-acp", modelId: "gpt-x" }] })))).toContain("Gemini and Claude models only");
     // Provider and model aliases are matched case-insensitively by the router.
     expect(messages(validateConfigCandidate(config({ subagentModelFallback: ["AGY/gemini-3.8-flash"] }, { "antigravity-acp": { ...acp, alias: "agy" } })))).toContain("cannot be a subagent fallback");
     expect(messages(validateConfigCandidate(config({ subagentModelFallback: ["Flash-ACP"] }, { "antigravity-acp": { ...acp, modelAliases: { "gemini-3.8-flash": "flash-acp" } } })))).toContain("cannot be a subagent fallback");
@@ -419,5 +426,141 @@ describe("antigravity-acp configuration", () => {
   test("the provider catalog advertises the runtime ACP CLI minimum", () => {
     const row = PROVIDER_REGISTRY.find(entry => entry.id === AGY_ACP_PROVIDER_ID);
     expect(row?.note).toContain(AGY_ACP_MIN_VERSION.join(".") + " or newer");
+  });
+});
+
+describe("antigravity-acp without the opt-out", () => {
+  const selector = "antigravity-acp/gemini-3.8-flash";
+  const { restrictToLocalInteractive: _optOut, ...open } = acp;
+  const everywhere = {
+    combos: {
+      mix: { targets: [{ provider: "antigravity-acp", model: "gemini-3.8-flash" }, { provider: "google", model: "gemini-4-argon" }] },
+      judge: { strategy: "jev", decisionModel: selector, targets: [{ provider: "google", model: "gemini-4-argon" }] },
+    },
+    subagentModelFallback: [selector],
+    subagentModelFallbackByModel: { "gpt-6-sol": [selector] },
+    memoryModels: { extract: { model: selector }, consolidation: { model: selector } },
+    compactionRouting: { model: selector, triggers: ["auto", "manual"] },
+    injectionModel: selector, syncCodexSubagentDefaults: true,
+    shadowCallIntercept: { enabled: true, model: selector },
+  };
+
+  test.each([["absent", open], ["false", { ...open, restrictToLocalInteractive: false }]] as const)(
+    "combos and automatic selectors may name the provider and survive a load (%s)", async (_name, row) => {
+      const raw = config(everywhere, { "antigravity-acp": row });
+      expect(messages(validateConfigCandidate(raw))).toBe("");
+      const home = mkdtempSync(join(tmpdir(), "ocx-agy-acp-open-"));
+      const previousHome = process.env.OPENCODEX_HOME;
+      const codexHome = installIsolatedCodexHome("ocx-agy-acp-open-codex-");
+      process.env.OPENCODEX_HOME = home;
+      try {
+        writeFileSync(getConfigPath(), JSON.stringify(raw));
+        const loaded = loadConfig();
+        expect(Object.keys(loaded.combos ?? {}).sort()).toEqual(["judge", "mix"]);
+        const { combos: _combos, ...selectors } = everywhere;
+        expect(loaded).toMatchObject(selectors);
+        expect(readConfigDiagnostics().warnings ?? []).toEqual([]);
+      } finally {
+        if (previousHome === undefined) delete process.env.OPENCODEX_HOME;
+        else process.env.OPENCODEX_HOME = previousHome;
+        codexHome.restore();
+        await removeTreeAfterBackgroundWork(home);
+      }
+    });
+
+  test("provider field rules hold without the opt-out, and the opt-out must be a boolean", () => {
+    expect(messages(validateConfigCandidate(config({}, { "antigravity-acp": { ...open, apiKey: "AIza-test" } })))).toContain("uses the CLI's own sign-in");
+    expect(messages(validateConfigCandidate(config({}, { "antigravity-acp": { ...open, models: ["gpt-6-sol"] } })))).toContain("Gemini and Claude models only");
+    expect(validateConfigCandidate(config({}, { "antigravity-acp": { ...open, restrictToLocalInteractive: "yes" } })).ok).toBe(false);
+  });
+
+  test("restricting one ACP row leaves another open row usable", () => {
+    const providers = { "antigravity-acp": acp, "open-agy": { ...open, models: ["gemini-4-neon"] } };
+    expect(messages(validateConfigCandidate(config({ subagentModelFallback: ["open-agy/gemini-4-neon"] }, providers)))).toBe("");
+    expect(messages(validateConfigCandidate(config({ subagentModelFallback: [selector] }, providers)))).toContain("cannot be a subagent fallback");
+  });
+});
+
+describe("mistral-vibe-acp configuration (#9569)", () => {
+  const vibe = { adapter: "vibe-acp", baseUrl: "https://docs.mistral.ai/vibe/code/use-vibe-in-other-ides", models: ["vibe"] };
+  const mistralApi = { adapter: "openai-chat", baseUrl: "https://api.mistral.ai/v1", apiKey: "${keychain:ocx-test-mistral}", models: ["mistral-small"] };
+  const vibeConfig = (extra: Record<string, unknown> = {}, providers: Record<string, unknown> = {}) => ({
+    ...getDefaultConfig(),
+    defaultProvider: "mistral",
+    providers: { mistral: { ...mistralApi }, "mistral-vibe-acp": { ...vibe }, ...providers },
+    ...extra,
+  }) as unknown as OcxConfig;
+
+  test("a keyless row beside the Mistral API row is valid; any credential or account setting is refused", () => {
+    expect(validateConfigCandidate(vibeConfig()).ok).toBe(true);
+    expect(validateConfigCandidate(vibeConfig({}, { "mistral-vibe-acp": { ...vibe, apiKey: "" } })).ok).toBe(true);
+    for (const field of [{ apiKey: "mistral-test-key" }, { apiKeyPool: [{ id: "a", key: "k" }] }, { oauthAccountFailover: { enabled: true } }, { authMode: "oauth" }, { anthropicAccountPool: { enabled: true } }, { codexAccountMode: "pool" }]) {
+      expect(vibeAcpConfigIssues(vibeConfig({}, { "mistral-vibe-acp": { ...vibe, ...field } }) as never).map(issue => issue.message).join("\n")).toContain("uses Vibe's own sign-in");
+    }
+    expect(messages(validateConfigCandidate(vibeConfig({}, { "mistral-vibe-acp": { ...vibe, apiKey: "mistral-test-key" } })))).toContain("providers.mistral-vibe-acp.apiKey");
+    // A custom row on the vibe-acp adapter is the same provider.
+    expect(messages(validateConfigCandidate(vibeConfig({}, { "my-vibe": { ...vibe, apiKey: "mistral-test-key" } })))).toContain("uses Vibe's own sign-in");
+  });
+
+  test("never a combo target or a combo decision model, so a combo cannot move a Vibe turn to the API", () => {
+    const pair = validateConfigCandidate(vibeConfig({ combos: { pair: { targets: [
+      { provider: "mistral-vibe-acp", model: "vibe" }, { provider: "mistral", model: "mistral-small" },
+    ] } } }));
+    expect(messages(pair)).toContain("The Mistral Vibe (ACP) provider cannot be a combo target");
+    const judge = validateConfigCandidate(vibeConfig({ combos: { judge: { strategy: "jev", decisionModel: "mistral-vibe-acp/vibe", targets: [{ provider: "mistral", model: "mistral-small" }] } } }));
+    expect(messages(judge)).toContain("The Mistral Vibe (ACP) provider cannot decide for a combo");
+    expect(validateConfigCandidate(vibeConfig({ combos: { api: { targets: [{ provider: "mistral", model: "mistral-small" }] } } })).ok).toBe(true);
+  });
+
+  test("never an unattended target: subagent fallback, subagent default, auto compaction, memory or shadow calls", () => {
+    const model = "mistral-vibe-acp/vibe";
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ subagentModelFallback: [model] }, "cannot be a subagent fallback"],
+      [{ injectionModel: model, syncCodexSubagentDefaults: true }, "cannot be the managed subagent default"],
+      [{ compactionRouting: { model, triggers: ["auto"] } }, "cannot run automatic compaction"],
+      [{ memoryModels: { extract: { model } } }, "cannot run Codex memory turns"],
+      [{ shadowCallIntercept: { enabled: true, model } }, "cannot be the shadow-call target"],
+    ];
+    for (const [extra, text] of cases) expect(messages(validateConfigCandidate(vibeConfig(extra)))).toContain("The Mistral Vibe (ACP) provider " + text);
+    expect(validateConfigCandidate(vibeConfig({ compactionRouting: { model, triggers: ["manual"] } })).ok).toBe(true);
+    expect(localAcpProvidersUnattendedTargetIssues(vibeConfig({ subagentModelFallback: [model] }) as never)).toHaveLength(1);
+  });
+
+  test("disk loads drop a saved key and an unattended Vibe target with a warning instead of using them", async () => {
+    const home = mkdtempSync(join(tmpdir(), "ocx-vibe-acp-repair-"));
+    const previousHome = process.env.OPENCODEX_HOME;
+    const codexHome = installIsolatedCodexHome("ocx-vibe-acp-repair-codex-");
+    process.env.OPENCODEX_HOME = home;
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const raw = vibeConfig({ subagentModelFallback: ["mistral/mistral-small", "mistral-vibe-acp/vibe"] }, { "mistral-vibe-acp": { ...vibe, apiKey: "mistral-test-key" } });
+      writeFileSync(getConfigPath(), JSON.stringify(raw));
+      const loaded = loadConfig();
+      expect(loaded.providers["mistral-vibe-acp"]?.apiKey).toBeUndefined();
+      expect(loaded.providers.mistral?.apiKey).toBe(mistralApi.apiKey);
+      expect(loaded.subagentModelFallback).toEqual(["mistral/mistral-small"]);
+      expect(JSON.stringify(warn.mock.calls)).toContain("providers.mistral-vibe-acp.apiKey");
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("mistral-test-key");
+    } finally {
+      warn.mockRestore();
+      if (previousHome === undefined) delete process.env.OPENCODEX_HOME;
+      else process.env.OPENCODEX_HOME = previousHome;
+      codexHome.restore();
+      await removeTreeAfterBackgroundWork(home);
+    }
+  });
+
+  test("no key login: the row is outside the key-login map and a key is never validated against any URL", async () => {
+    expect(Object.keys(deriveKeyLoginMap())).not.toContain("mistral-vibe-acp");
+    expect(Object.keys(deriveKeyLoginMap())).toContain("mistral");
+    const entry = PROVIDER_REGISTRY.find(row => row.id === "mistral-vibe-acp")!;
+    const fetchSpy = spyOn(globalThis, "fetch");
+    try {
+      expect(await validateApiKey("mistral-vibe-acp", { ...entry, dashboardUrl: entry.dashboardUrl! } as never, "mistral-test-key")).toBe(false);
+      expect(await validateApiKey("renamed", { ...entry, adapter: "vibe-acp" } as never, "mistral-test-key")).toBe(false);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

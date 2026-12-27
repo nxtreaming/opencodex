@@ -231,7 +231,7 @@ caller values are forwarded like an explicit `session_id`, without principal sco
 promoted `x-session-id`. Original ingress headers and affinity computation are unchanged, as are
 custom and API-key destinations. No identity or originator is invented for marker-free requests.
 
-`src/server/caller-session-identity.ts` promotes validated `x-session-id` on HTTP Responses, Messages and Chat Completions before turn admission in `src/server/index/serve-options.ts`. Explicit `session_id`, `session-id`, or `thread-id` presence wins, including empty values; managed Grok promotion runs first on Responses. The trimmed marker must start with an ASCII letter/digit, contain only letters, digits, dots, underscores, colons or hyphens, and stay within 128 characters. Loopback admission keeps it; authenticated admission scopes it with the trusted credential principal into an opaque SHA-256 identifier and skips promotion without that principal. Bodies and abort signals are preserved, and the original Request owns Bun timeout lookup. This provides continuity, not authorization or guaranteed cache hits. Existing explicit/Grok identities, WebSocket frames, compact and count_tokens retain their behavior.
+`src/server/caller-session-identity.ts` promotes validated `x-session-id` on HTTP Responses, Messages and Chat Completions before turn admission in `src/server/index/serve-options.ts`. Explicit `session_id`, `session-id`, or `thread-id` presence wins, including empty values; managed Grok promotion runs first on Responses. The trimmed marker must start with an ASCII letter/digit, contain only letters, digits, dots, underscores, colons or hyphens, and stay within 128 characters. Loopback admission keeps it; authenticated admission scopes it with the trusted credential principal into an opaque SHA-256 identifier and skips promotion without that principal. Bodies and abort signals are preserved, and the original Request owns Bun timeout lookup. This provides continuity, not authorization or guaranteed cache hits. Existing explicit/Grok identities, WebSocket frames, compact and count_tokens retain their behavior. `promotePromptCacheKeySession` in `src/server/request-log-conversation.ts` covers Responses callers that send only a body `prompt_cache_key` (#9137). `src/server/responses/request-prepare.ts` calls it once the body is read, after the inbound cache diagnostic, for genuine Responses inbound (`inboundWire === "responses"`, HTTP and WebSocket frames) that is not a shared Claude cohort. It sets `session_id` on the request's own headers only when no `session_id`, `session-id`, `thread-id` or `x-session-id` is present, with the same marker rules and loopback/principal scoping as `x-session-id`. Turn admission has already run, so the key does not change admission lanes.
 
 ## Chat conversation identity forwarding
 
@@ -455,13 +455,13 @@ Claude Code enables its message-threads beta only against first-party Anthropic,
 OpenCodex through the first-party intercept. A threaded request carries a `thread` object; a
 `continue` sends only the messages after `previous_message_id` and may leave `system` and `tools`
 to the thread Anthropic stores. `src/server/claude-messages.ts` forwards the request unchanged on
-native passthrough. Weekly reserve steering skips threaded requests. On the translated path, the
+native passthrough (stripping `content-encoding` and `proxy-connection` after inbound body decoding and normalizing `claudeCode.anthropicBaseUrl` through `src/claude/intercept/upstream-relay-url.ts` so endpoint suffixes or `/v1` do not form double-path 404s; `src/claude/inbound-debug.ts` records only closed `threadType` and boolean `hasPreviousMessageId` without raw IDs). On the managed native Messages lane (`src/server/messages-native.ts`), `normalizeNativeCacheControlScope` in `src/server/messages-shared.ts` drops `cache_control.scope: "global"` from any breakpoint that follows a narrower breakpoint in evaluation order (`tools` -> `system` -> `messages`, then top-level `cache_control`), leaving valid leading global breakpoints untouched. Weekly reserve steering skips threaded requests. On the translated path, the
 handler answers any `thread` object with the 400 from `src/claude/message-threads.ts`, whose
 `error.details.error_code` is `thread_unsupported_request` and whose request-log error code is
 `claude_thread_unsupported`. A translated `count_tokens` request with a `thread` object gets the
 same 400, because counting the delta would undercount the conversation. Claude Code then resends
 the full turn and keeps that model stateless for the session. Translating the delta would drop the task,
-instructions and earlier turns without an error.
+instructions and earlier turns without an error. Auto Mode 2-stage classifier routing (`src/claude/classifier-routing.ts`, `tests/claude-integration/claude-classifier-routing.test.ts`) detects tool-free security-monitor system prompts strictly from `body.system`, separating Stage 1 (`stop_sequences: ["</block>"]`, `max_tokens < 8192`, optional `classifierStage1` / `"native"` / `classifierStage1Effort`) from Stage 2 (`classifierModel` / `classifierFallbacks` / `classifierEffort`) and keeping classifier requests off weekly reserve downgrades. Without `classifierStage1`, Stage 1 uses `classifierModel`, then the first nonempty `classifierFallbacks` entry; without either, it retains the original model. The Messages ingress retains the detected stage independently of model overrides, including on failure after detection; see [classifier stage attribution](../usage-client-attribution.md#classifier-stage-attribution).
 
 ## Shared inbound Chat image recognition
 
@@ -527,7 +527,8 @@ reasoning replay across a Chat boundary has exactly one exception: Anthropic thi
 signatures carried in `reasoning_details` (#7429), documented in
 [chat-reasoning-details.md](chat-reasoning-details.md).
 `presence_penalty` and `frequency_penalty` are carried too; per-model
-`noPenaltyModels` opt-outs still apply at the adapter.
+`noPenaltyModels` opt-outs still apply at the adapter. The canonical ChatGPT
+forward route removes both fields for every model.
 
 ## Explicit reasoning disable on the Chat ingress
 

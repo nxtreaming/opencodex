@@ -11,6 +11,26 @@ export interface CliCommandEntry {
 
 export const CLI_COMMANDS: CliCommandEntry[] = [
   {
+    name: "media",
+    usage: "ocx media mcp --model <id> [--model <id> ...]",
+    summary: "Serve opt-in image generation tools over stdio using the local proxy.",
+  },
+  {
+    name: "batch", usage: "ocx batch <submit|review|approve|list|status|results> [options]\n  ocx batch submit --model MODEL --prompt TEXT [--file FILE ...] --dry-run --output FILE [--json]",
+    summary: "Review, submit and retrieve independent text tasks with OpenAI Batch.",
+    details: [
+      "Review and dry runs work offline. Live commands use the active key of the local official OpenAI provider over a direct route.",
+      'For queries only, set openaiBatchAccess to "read-only" and omit openaiBatch. This blocks paid submit and approve. With openaiBatch.enabled=true, list, status and results already work.',
+      "Paid submit and approve require openaiBatch.enabled=true and refuse agent-driven runs. Approve also requires interactive confirmation with a default of No. No running proxy or open chat required.",
+    ],
+  },
+  {
+    name: "skills",
+    usage: "ocx skills <list|get> [options]",
+    summary: "Read version-matched operating guides bundled with this CLI.",
+    details: ["Try: ocx skills get ocx. Reads offline without starting the proxy or installing a harness skill."],
+  },
+  {
     name: "codex-provider",
     usage: "ocx codex-provider <status|allow <id> [--yes]|revoke <id>>",
     summary: "Explicitly allow or revoke local routing management for a custom Codex provider.",
@@ -21,6 +41,15 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
     usage: "ocx message <sessions|send|mcp|claude-sessions|enable|disable|status|hosts|serve> [options]",
     summary: "Discover local Codex or Claude Code sessions and queue Codex messages locally or through explicit SSH peers.",
     details: ["Remote listeners/tunnels require explicit foreground serve; no daemon start. queued is submission, not processing; never replay an unknown send."],
+  },
+  {
+    name: "agy-task",
+    usage: "ocx agy-task <status|enable|disable|config|run|mcp> [options]",
+    summary: "Explicitly delegate complete local development tasks to the official Antigravity CLI (`agy acp --sandbox`).",
+    details: [
+      "Opt-in and local-only; disabled by default and separate from the `antigravity-acp` model-routing provider.",
+      "enable/disable/config refuse agent-driven runs (agent_consent_required).",
+    ],
   },
   {
     name: "chatgpt",
@@ -121,6 +150,11 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
     ],
   },
   {
+    name: "claude-shim",
+    usage: "ocx claude-shim <install|status|uninstall>",
+    summary: "Manage the opt-in Claude Code PATH overlay on Linux and macOS.",
+  },
+  {
     name: "codex-shim",
     usage: "ocx codex-shim <install|status|uninstall|remove>",
     summary: "Auto-start the proxy when `codex` launches.",
@@ -140,7 +174,7 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
   { name: "ensure", usage: "ocx ensure", summary: "Ensure the proxy is running and Codex config/cache are current." },
   {
     name: "connect",
-    usage: "ocx connect <url> [--management-url <url>] (--pairing-code-stdin | --admin-token-stdin) [--clients codex,claude] [--management-transport direct|relay] [--catalog-timeout <seconds>] [--no-sync]",
+    usage: "ocx connect <url> [--management-url <url>] (--pairing-code-stdin | --admin-token-stdin) [--clients codex,claude] [--management-transport direct|relay] [--catalog-timeout <seconds>] [--no-sync]; ocx connect <status|rotate|revoke|antigravity|agy> ...",
     summary: "Connect this machine to a remote OpenCodex hub without persisting the one-time authority.",
     details: [
       "Status: ocx connect status [--json]",
@@ -153,11 +187,14 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
   },
   {
     name: "link",
-    usage: "ocx link <port|issue|status|diagnostics|revoke|reconnect|cleanup|check|update|sync|restart-codex|capture|policy>",
+    usage: "ocx link <probe|add|port|issue|renew|override|status|diagnostics|revoke|recover|reconnect|routes|operations|cleanup|check|update|sync|restart-codex|capture|policy|activity> ...",
     summary: "Allocate and manage a loopback remote home link.",
     details: [
       "Port: ocx link port [--json]",
       "Issue: ocx link issue --alias <alias> --tunnel-port <port> [--json]",
+      "Ephemeral: ocx link issue --ephemeral --instance-id <id> --generation <n> --lease-ttl <seconds> --tunnel-port <port> [--json]",
+      "Renew: ocx link renew --instance-id <id> --generation <n> --lease-ttl <seconds> [--json]",
+      "Override: ocx link override --link-id <id> --codex-desktop-authless <on|off> [--json]",
       "Status: ocx link status [--json]",
       "Diagnostics: ocx link diagnostics [--limit <n>] [--since <iso-time|epoch-ms>] [--json]",
       "Revoke: ocx link revoke --link-id <id> [--force --yes] [--json]",
@@ -190,7 +227,7 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
   },
   {
     name: "disconnect",
-    usage: "ocx disconnect [--keep-catalog] [--recover-config --yes] [--json] [--expect-link <linkId>]",
+    usage: "ocx disconnect [--keep-catalog] [--recover-config --yes] [--json] [--expect-link <linkId>]; ocx disconnect <antigravity|agy> [--json]",
     summary: "Restore local client state offline and clear the remote-hub connection.",
     details: [
       "--expect-link <linkId> disconnects only when this machine is a connected Remote Link Child of that link, or, once its connection is already cleared, finishes the unfinished disconnect. A Home's revoke sends it so a delayed revoke of an old link cannot disconnect a newer one. Any other state (disconnected with no unfinished disconnect, another link or key, a hub client, a pending key rotation or connect, another connection's unfinished disconnect while connected, unreadable state) changes nothing, exits 5, and prints {\"phase\":\"child_link_mismatch\",\"reason\":...} as the last stderr line. A client-initiated link (this machine joined its Home itself, shown by its sidecar or by the marker that outlives a lost sidecar) is refused the same way (reason client_initiated_link); disconnect it without --expect-link. A malformed or repeated flag, or one combined with --orphaned-token or --recover-config, exits 2.",
@@ -311,18 +348,19 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
   },
   {
     name: "update",
-    usage: "ocx update [--tag latest|preview] | --plan --json [--tag latest|preview | --version <version>] | --yes --json [--tag latest|preview | --version <version>] [--expect-plan <token>] [--not-after <unix-ms>] | --desktop [--check] [--json]",
+    usage: "ocx update [--tag latest|preview] | --plan --json [--tag latest|preview | --version <version> [--allow-downgrade]] | --yes --json [--tag latest|preview | --version <version> [--allow-downgrade]] [--expect-plan <token>] [--not-after <unix-ms>] | --desktop [--check] [--json] [--version <version>]",
     summary: "Update opencodex. Preview installs stay on the preview tag unless overridden.",
     details: [
-      "--plan --json previews an orchestrated update; --yes --json applies it. --expect-plan binds apply to the returned planToken; --not-after sets a Unix millisecond mutation deadline.",
+      "--plan --json previews an orchestrated update; --yes --json applies it. --expect-plan binds apply to the returned planToken; --not-after sets a Unix millisecond mutation deadline. --allow-downgrade permits an exact --version older than the installed one, down to 2.97.0.",
       "Orchestrated exit codes: 0 verified or up-to-date; 10 refused; 11 failed with previous version verified; 12 unverified or still running; 64 invalid usage.",
-      "--desktop updates a Windows OpenCodex Desktop installation without its window: it verifies the published MSI with the app's updater key, installs it silently and restarts the runtime that still serves the old version. Run it with that installation's ocx.exe from an elevated terminal. --check only reports.",
+      "--desktop updates an OpenCodex Desktop installation without its window: it verifies the published package with the app's updater key and its SHA-256, installs it (Windows MSI silently, the macOS app bundle by an atomic swap, the Linux Debian package through dpkg as root or with sudo -n) and replaces the runtime that still serves the old version where that is supported (Linux reports the command instead). Run it with that installation's own ocx. --check only reports; --json prints one ocx.desktop.headless-update/1 document on every exit; exit 77 means the account lacks the rights to install.",
       "Desktop exit codes: 0 done or up to date; 1 nothing installed; 2 installed but the old runtime still serves (or a reboot is pending); 3 installer outcome uncertain; 64 invalid usage or not a Desktop installation.",
+      "With --desktop, --version pins the target. If that version is already installed, the updater checks its runtime even when a newer release exists. Otherwise the published release must match. Use --desktop --check without --version to look for updates.",
     ],
   },
   {
     name: "provider",
-    usage: "ocx provider <subcommand>",
+    usage: "ocx provider <list|add|edit|pacing|snapshot|apply|test|remove|show|set-default|import-cc-switch|selected|quota|resets|presets|daybreak-models|account-mode|keychain> ...",
     summary: "Non-interactive provider management.",
     details: [
       "Subcommands:",
@@ -342,7 +380,9 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
       "  quota                 Show provider quota reports",
       "  resets                Show recently detected quota resets",
       "  presets               List GUI provider presets",
+      "  daybreak-models       List confirmed Daybreak Blue models for Codex login",
       "  account-mode <mode>   Set OpenAI Codex pool/direct mode",
+      "  keychain <name>       Read or change where a provider key is stored",
       "",
       "Examples:",
       "  ocx provider list",
@@ -363,7 +403,7 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
   },
   {
     name: "account",
-    usage: "ocx account <list|current|use|refresh|auto-switch|priority|login|reauth|code|cancel|remove|add-key|reset-credits|grok-reset-coupons|main> ...",
+    usage: "ocx account <list|history|current|use|clear|refresh|auto-switch|alias|preserve-signed-in|priority|pause|resume|pause-exhausted|reset-affinity|strategy|sticky|routes|pool|credits|use-remaining|quota-activation|login|reauth|code|cancel|remove|clear-cooldown|probe|add-key|import|import-orca|agy|reset-credits|grok-reset-coupons|anthropic-reset-grants|main> ...",
     summary: "List and switch provider accounts and API-key pools (GUI parity).",
     details: [
       "list [provider]     Codex account pool, OAuth accounts and API keys (identifiers shown masked as the API returns them).",
@@ -381,8 +421,8 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
       "anthropic-reset-grants   Read grant status only; consumption remains in the dashboard.",
       "login supports explicit browser/add-account options only for applicable flows; human verification remains required.",
       "login/reauth/code/cancel  Run browser or manual-code auth from a headless shell.",
-      "reset-credits <id|main> [--consume --yes]  Inspect or consume Codex reset credits.",
-      "grok-reset-coupons [<id>] [--consume --yes] Inspect or redeem Grok reset coupons.",
+      "reset-credits <id|main> [--confirm-account]  Inspect Codex reset credits. Redeem in the dashboard, not with --consume --yes.",
+      "grok-reset-coupons [<id>]  Inspect Grok reset coupons. Redeem in the dashboard, not with --consume --yes.",
       "main <subcommand>     Manage the physical native Codex login separately from Pool routing.",
       "Switching the active account takes effect immediately; running threads move on their next request, and in-flight requests keep the account they captured.",
       "A selection-order change applies from the next unbound request and never moves a bound thread.",
@@ -390,13 +430,13 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
   },
   {
     name: "alias",
-    usage: "ocx alias <list|set|rm|defaults> ...",
+    usage: "ocx alias <list|set|rm|defaults|template> ...",
     summary: "Manage short provider and model names.",
   },
   {
     name: "models",
     aliases: ["model"],
-    usage: "ocx models <list|live|add|edit|remove|enable|disable|provider|selected|preset|context|shadow> ...",
+    usage: "ocx models <list|live|list-custom|add|edit|set|remove|enable|disable|provider|selected|preset|context|price|set-price|display-name|order|new-policy|new-arrivals|discover|auto-review|shadow> ...",
     summary: "List models and manage custom (manually registered) models.",
     details: [
       "List available models: saved and router-known IDs include custom models and the process-local cache; models live reads the running proxy catalog.",
@@ -421,13 +461,14 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
   },
   {
     name: "advisor",
-    usage: "ocx advisor <status|on|off|consent|set> ...",
-    summary: "Inspect and configure the advisor sidecar (expert consultation for routed workers).",
+    usage: "ocx advisor <status|activity|consult|mcp|on|off|consent|set> ...",
+    summary: "Inspect, invoke and configure the advisor sidecar (expert consultation for workers and MCP hosts).",
     details: [
       "ocx advisor and ocx advisor status read the resolved settings; use --json for machine-readable output.",
+      "Start with ocx advisor consult --question <text> [--context <text>] [--worker-model <model>] [--task-id <id>] [--wait-ms <ms>]; poll with ocx advisor consult --consultation-id <id> [--wait-ms <ms>]. ocx advisor mcp exposes consult_advisor over stdio MCP.",
       "ocx advisor on requires current context-sharing consent. Pass --ack-context-sharing to record consent v1 and enable. ocx advisor off disables the sidecar without granting consent.",
       "ocx advisor consent records consent v1 after printing the disclosure. ocx advisor consent --revoke removes it: consultations not yet dispatched are blocked, while a dispatched consultation cannot be cancelled and task content already sent cannot be retracted.",
-      "ocx advisor set updates --model, --effort, --policy, --context-mode, --max-consultations and --timeout-ms; the model may be any routable model string (bare native, provider/model, or account-qualified). set does not grant consent.",
+      "ocx advisor set updates --model, --fallback-model, --effort, --policy, --context-mode (<context|full|question-only>), --max-consultations, --timeout-ms, --auto-mount-mcp (<on|off>) and --mcp-clients (<comma-list|auto|none>); the model may be any routable model string (bare native, provider/model, or account-qualified). When --model names the routed worker model, --fallback-model is consulted instead, or the Advisor is skipped for that request. set does not grant consent.",
       "In the default context mode, policy manual consults only when the worker calls the synthetic advisor tool; policy preflight also attempts one automatic consultation per task with a stable conversation identity, once the task shows orientation evidence. Without a stable identity, each eligible request may trigger another consultation. Both require current consent before any task context is sent. The question-only mode pauses automatic consultations.",
     ],
   },
@@ -445,7 +486,7 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
   },
   {
     name: "combo",
-    usage: "ocx combo <list|show|set|remove> ...",
+    usage: "ocx combo <list|show|set|remove|test|discover|stats> ...",
     summary: "Manage combo virtual models and routing strategies.",
     details: ["Alias hierarchy: ocx route combo ...", "Use --targets provider/model[:weight],provider/model[:weight]."],
   },
@@ -480,7 +521,7 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
   },
   {
     name: "agent",
-    usage: "ocx agent <status|injection|effort|subagents|fallback|sidecar> ...",
+    usage: "ocx agent <status|injection|effort|subagents|fallback|roles|sidecar|request-user-input|memory-models|compaction-routing> ...",
     summary: "Manage headless multi-agent, roster, effort, injection, and sidecar settings.",
   },
   {
@@ -498,7 +539,7 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
   },
   {
     name: "logs",
-    usage: "ocx logs [filters] [--follow] [--json|--jsonl|--events]; ocx logs history [selectors] [--cursor <token>] [--json|--jsonl]; ocx logs get <request-id> [--json]",
+    usage: "ocx logs [filters] [--follow] [--json|--jsonl|--events]; ocx logs history [selectors] [--cursor <token>] [--json|--jsonl]; ocx logs get <request-id> [--json]; ocx logs <filter|explain|rebuild-index|index-status> ...",
     summary: "Read or follow request logs.",
     details: [
       "Default reads the recent ring. `history` pages the derived index with a resumable cursor; `get` reads one canonical row; `explain` is the route-decision view.",
@@ -514,7 +555,7 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
   },
   {
     name: "storage",
-    usage: "ocx storage <report|cleanup|trash|policy> ...",
+    usage: "ocx storage <report|cleanup|trash|policy|ledger|codex-logs> ...",
     summary: "Storage report, archived-session cleanup, trash restore, and the cleanup policy.",
     details: [
       "A bare `ocx storage` prints the report, as it did when this was an alias of `observe storage`.",
@@ -542,14 +583,14 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
     details: [
       "protocols [--provider <name>]   Contract version, API surfaces, protocol settings and feature vocabulary.",
       "explain --model <id> --inbound <responses|chat|messages> [--feature <key>]...   Preview the request path; sends nothing upstream.",
-      "policy                          Read the protocol policy; with --messages, --unrepresentable or --rollout <switch>=<on|off> it changes config.",
+      "policy                          Read the protocol policy; with --messages, --unrepresentable, --forced-tool-choice or --rollout <switch>=<on|off> it changes config.",
       "Every rollout switch defaults off except antigravityDirect. `ocx api policy` writes only when a setting flag is given.",
     ],
   },
   {
     name: "export",
     usage: `ocx export --client <${EXPORT_CLIENT_IDS.join("|")}> [--model-names <alias|routed>] [--json] [--out <path>] [--force]`,
-    summary: "Print a client config (OpenCode, Pi, OMP, Hermes, OpenClaw, Kimi Code, gjc, DeepSeek Harness, MiniMax Code, ZCode, Command Code, Prime Agent, Aside, Raycast, omo, Cline, Kilo, Factory Droid, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI, Gentle Shell, T3 Code) wired to the running proxy.",
+    summary: "Print a client config (OpenCode, Pi, OMP, Hermes, OpenClaw, Kimi Code, gjc, DeepSeek Harness, MiniMax Code, ZCode, Command Code, Prime Agent, Aside, Raycast, omo, Cline, Kilo, Factory Droid, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI, Gentle Shell, T3 Code, GitHub Copilot Desktop App, GitHub Copilot CLI) wired to the running proxy.",
     details: [
       "--json prints the generated document as JSON on stdout; use --out for the client's native format.",
       "--out <path> writes the native config there and refuses to replace an existing file without --force.",
@@ -557,6 +598,8 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
       "Droid exports documented customModels for settings.json; use integration client enable --client droid for a journaled write.",
       "Gentle Shell uses its persistent selected home; use integration client enable --client gentle-shell for a journaled write, or Pi for link/shared homes.",
       "T3 Code exports providerInstances.opencodex for settings.json, a Claude provider instance routed through the proxy; use integration client enable --client t3code for a journaled write.",
+      "GitHub Copilot Desktop App exports reference JSON only; use integration client enable --client github-copilot-app for the journaled SQLite write.",
+      "GitHub Copilot CLI exports an opencodex provider and its models for the CLI's providers.json; use integration client enable --client github-copilot for a journaled write.",
       "The config never contains a real key; it carries a documented env reference or a non-secret loopback placeholder.",
       "The destination path is printed for merging by hand — ocx never writes your real client config.",
       "Hermes and Command Code accept --model-names alias|routed; explicit naming uses a passive cached roster and can refuse while cold or stale. Omission keeps the existing routed export flow without changing managed policy.",
@@ -607,7 +650,7 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
   },
   {
     name: "claude",
-    usage: "ocx claude [claude args...]",
+    usage: "ocx claude [claude args...]; ocx claude <config|desktop|intercept|remote> ...",
     summary: "Launch Claude Code through the proxy, with native fallback when Claude routing is disabled.",
     details: [
       "Ensures the proxy is running, then execs `claude` with ANTHROPIC_BASE_URL/ANTHROPIC_AUTH_TOKEN,",
@@ -739,13 +782,15 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
   },
   {
     name: "v2",
-    usage: "ocx v2 <status|on|off|mode <v1|default|v2>|keep-native-v1 <on|off>|threads <n>>",
+    usage: "ocx v2 <status|on|off|mode <v1|default|v2|v2-plaintext>|model-mode <model> <v1|v2|v2-plaintext|default>|keep-native-v1 <on|off>|threads <n>|mode-hint <text|--clear>>",
     summary: "Toggle the Codex multi_agent_v2 feature (multi-agent surface).",
     details: [
       "status                Show flag, multi-agent mode, and thread limit.",
       "on | off              Enable/disable multi_agent_v2 (catalog resyncs).",
       "mode <v1|default|v2>  Force all models to one surface, or respect upstream pins.",
       "keep-native-v1 <on|off>  Under mode v2, keep ChatGPT-native models on v1.",
+      "model-mode <model> <v1|v2|v2-plaintext|default>  Give one catalog model its own surface.",
+      "mode-hint <text|--clear>  Set or clear the custom multi-agent hint.",
       "threads <n>           Set max_concurrent_threads_per_session (integer >= 1).",
       "Flips preserve the active thread limit while moving between v1/v2 modes.",
     ],

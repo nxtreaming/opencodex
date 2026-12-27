@@ -1,4 +1,5 @@
 import { effectiveProviderAlias, effectiveProviderAliasDecision } from "../../providers/default-aliases";
+import { isDeclaredEmbeddingModel } from "../../providers/embedding-models";
 import { antigravityFamilyDisabled, collapseAntigravityPublicModels, projectAntigravitySelectedModels } from "../../providers/antigravity-effort-families";
 import { XAI_OAUTH_FAST_VARIANT_IDS } from "../../providers/xai-fast-model";
 import { initialModelSelectionPending } from "../../providers/initial-model-selection";
@@ -103,6 +104,7 @@ import type {
   CatalogTrustedOpenAiApiPolicySnapshot,
 } from "../convergence-types";
 import { CALLABLE_CONFIGURED_COMPATIBILITY_MODELS, applyProviderConfigHints, copyReasoningHintSource } from "./model-hints";
+import { filterClientVisibleModels, readCodexModelVisibility } from "../../config/client-model-visibility";
 
 const DATED_VARIANT_YYYYMMDD = /^(\d{4})(\d{2})(\d{2})$/;
 const DATED_VARIANT_YYMMDD = /^(2\d)(\d{2})(\d{2})$/;
@@ -243,10 +245,14 @@ export function mergeConfiguredModelsIntoLiveCatalog(opts: {
     metadataConfigDir,
     includeVisionSidecar,
   } = opts;
-  const out = [...opts.models];
+  const out = opts.models.filter(model => !isDeclaredEmbeddingModel(prov, model.id));
   const present = new Set(out.map(model => model.id));
   const droppedConfiguredIds: string[] = [];
   for (const candidate of configured) {
+    if (isDeclaredEmbeddingModel(prov, candidate.id)) {
+      droppedConfiguredIds.push(candidate.id);
+      continue;
+    }
     if (present.has(candidate.id)) continue;
     const dated = out.find(live => isDatedVariantId(live.id, candidate.id));
     if (dated) {
@@ -309,4 +315,17 @@ export function filterCatalogVisibleModels(
     const allow = allowByProvider.get(m.provider);
     return !allow || allow.has(slugEquivalenceKey(routedSlug(m.provider, m.id)));
   });
+}
+
+/**
+ * Codex-scoped routed model visibility (#9848): applies global `filterCatalogVisibleModels`
+ * first, then narrows the Codex catalog/picker projection by `config.codexModelVisibility`
+ * without affecting Claude Code, Claude Desktop, or other clients.
+ */
+export function filterCodexCatalogVisibleModels(
+  models: CatalogModel[],
+  config: Pick<OcxConfig, "disabledModels" | "providers" | "modelDiscovery" | "codexModelVisibility">,
+): CatalogModel[] {
+  const globallyVisible = filterCatalogVisibleModels(models, config);
+  return filterClientVisibleModels(globallyVisible, readCodexModelVisibility(config));
 }

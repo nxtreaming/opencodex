@@ -18,7 +18,7 @@ file-backed image references in messages, agent messages or tool results before 
 dispatch. Other provider routes retain their own image handling; a usable image URL takes
 precedence over a file ID. `tests/providers/claude-cli-client-http.test.ts` covers this boundary.
 
-Mistral's registry entry in `src/providers/registry/entries-extended.ts` declares `zai-glm-5-3` native input as text-only, so registry enrichment enrolls that model in the enabled vision sidecar for existing configurations: the catalog advertises image attachments and request preprocessing sends GLM descriptions. Native Mistral vision models and explicit operator modalities retain precedence (`tests/vision/mistral-vision-sidecar.test.ts`).
+Mistral's registry entry in `src/providers/registry/entries-gateways.ts` declares `zai-glm-5-3` native input as text-only, so registry enrichment enrolls that model in the enabled vision sidecar for existing configurations: the catalog advertises image attachments and request preprocessing sends GLM descriptions. Native Mistral vision models and explicit operator modalities retain precedence (`tests/vision/mistral-vision-sidecar.test.ts`).
 
 A registry entry can also declare `inputModalities` for the whole provider. It covers ids the per-model maps do not list, such as models from live discovery, and a per-model declaration still wins. AI Stupid Level declares text, so an image for one of its pinned models is described or stripped instead of being sent to the router (`tests/providers/aistupidlevel-provider.test.ts`).
 
@@ -50,7 +50,14 @@ source URLs in caller order; both drop duplicate URLs first and then apply the l
 checks it before resolving credentials or sending a request. The relay refuses the request when any
 supplied source, an explicit `null` included, is not an https URL or a canonical base64 PNG/JPEG/WebP
 data URL (for example a `file_id` or plain text) instead of dropping it. It checks the base64 alphabet
-and padding directly in the supplied text. Every URL-bearing property of an `images[]` entry
+and padding directly in the supplied text. An xAI bridge edit has a 100 MiB decompressed JSON request
+cap even when the deployment raises the general inbound limit. At this fixed cap the refusal asks
+for a smaller edit payload. Canonical base64 padding determines each source's exact decoded length
+against the 50 MiB ceiling (about 66.7 MiB encoded), and unique inline payloads have a 100 MiB
+aggregate encoded ceiling. Those bounds are checked before credentials are resolved or the outbound
+JSON is serialized; HTTPS sources do not consume the inline-data budget. Generations, explicit Images
+providers and non-xAI edit routes retain the configured general inbound limit. Every URL-bearing
+property of an `images[]` entry
 (`image_url`, `image_url.url`, `url`) counts as a source. The `image_gen` bridge tool sends one
 source. Safe upstream validation details are reconstructed from a
 closed vocabulary of quality, field, resolution and bounded keyframe tokens;
@@ -127,9 +134,14 @@ collapse onto another path of the same host. Bridge arguments map to `seconds`, 
 `src/server/videos.ts` serves `POST /v1/videos`, `GET /v1/videos/{id}` and `GET /v1/videos/{id}/content`
 (`src/lib/video-routes.ts` matches them; other methods and subpaths reach the JSON `/v1/*` 404).
 The dispatcher applies the Images admission: draining refusal, `resolveApiAuth`, origin policy and a
-request-log row (`usage.jsonl`); only the paid create takes an admitted turn slot and the inbound body gate
-(`/v1/videos` is in `CONFIGURABLE_JSON_BODY_ROUTES`). Its upstream POST is bound to that turn lease, so shutdown aborts
-it with a 503, and it keeps the listener request timeout until its body is read. The body read also has a 60 s
+request-log row (`usage.jsonl`). Every create, retrieve and content request takes an active turn slot.
+Creation also passes model workflow admission and the inbound body gate (`/v1/videos` is in
+`CONFIGURABLE_JSON_BODY_ROUTES`). Reads of an existing job use the slot without reserving model workflow capacity. Each
+credentialed upstream operation is bound to its turn, so shutdown aborts work before response headers with a
+503. A retrieve releases the turn after its bounded upstream JSON is parsed, while content transfers the turn to
+the capped response body. EOF, an upstream error, the download deadline, or cancellation releases its slot,
+including when the client has paused reads. The create keeps the
+listener request timeout until its body is read. The body read also has a 60 s
 whole-body deadline (the idle timeout alone bounds only silence), after which the reader is cancelled and the
 create answers 408 before any send, so neither a stalled nor a trickling upload can hold either slot. The loopback listener and Remote Link admit
 the same three shapes.
@@ -228,6 +240,14 @@ falls through to another paid upstream. The relay accepts bounded JSON generatio
 then forwards the decoded JSON without rewriting Codex's edit schema. Each paid Images POST receives
 one upstream attempt; client cancellation aborts the upstream and pool-only failures update the
 existing account-health state. Unknown Images subpaths still reach the JSON `/v1/*` 404 guard.
+A successful relay response keeps its exact bytes, status, content type and bounded image request
+ID. Image usage is read best-effort from those bounded bytes only when the 2xx response Content-Type is `application/json` or `*/*+json` (case-insensitive, ignoring parameters)
+within the shared response-log inspection bound; a complete input/output or prompt/completion pair
+is read as detailed usage, and a valid lone `total_tokens` safe non-negative integer is recorded as a
+reported total-only observation without fabricated input/output or cost. Explicit zero is preserved,
+detail subtotals are never added twice, and missing, unsupported, malformed or oversized usage leaves
+the row unreported. Non-image wires keep the pair-only parser. Hosted Responses image-tool usage
+remains separate.
 
 When the OpenAI credential path is unavailable or its authentication fails, `generations` (not
 `edits`) may fall back to Google Antigravity if that provider has an unpaused account. A paused
@@ -236,6 +256,12 @@ credential-driven: it exists so an image request reaches a real upstream answer 
 local credential error, and it does not apply when the caller selected an explicit keyed custom
 provider, because a configured pool owns its own authentication failure rather than hiding it behind
 separately billed generation.
+
+An opt-in `x-opencodex-strict-image-model: 1` request header binds `/v1/images` generation to the
+explicitly requested model ID: missing models and any xAI bridge or CCA fallback whose effective
+model differs from `body.model` are rejected with HTTP 400 before credential resolution or any
+upstream call, and matching 2xx responses confirm the effective model in `x-opencodex-image-model`.
+Clients that omit the header keep existing routing and response headers unchanged.
 
 On non-loopback binds, data-plane authentication and origin policy cover both Images routes. An
 explicit keyed Images provider accepts the proxy admission secret as either an OpenAI-style bearer
@@ -365,3 +391,4 @@ Dashboard Fast-row persistence and client refresh follow the [Fast selector rows
 
 Image-bearing Codex history follows the selected model's existing compaction handling after a
 [compaction routing override](../transports/responses-failover.md#compaction-routing-overrides).
+Image responses relay the image generation request ID only when it is a bounded opaque token.

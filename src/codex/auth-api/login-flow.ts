@@ -1,3 +1,4 @@
+import { readManagementJsonBodyOr, readOptionalManagementJsonBody, rethrowManagementBodyTooLarge, readManagementJsonFields, isJsonObject } from "../../server/management/body";
 import { withCodexAccountLogLabel } from "../account-label";
 import { isCodexAccountPaused, setCodexAccountPaused } from "../account-pause";
 import { getCodexAccountCredential, markCodexAccountValidated, readCodexAccountRecord, saveCodexAccountCredential, CodexCredentialRefreshLockTimeoutError, CodexCredentialRefreshBusyError, CodexCredentialRefreshStaleError } from "../account-store";
@@ -14,6 +15,7 @@ import { reconcileLiveStateStores } from "../../lib/state-store-registrations";
 import { emailMaskingEnabled, projectEmail } from "../../lib/privacy";
 import { CodexWarmupError, codexWarmupFailureReason, isCodexWarmupProvisioningFailure, warmCodexAccount } from "../warmup";
 import { codexAccountFetch } from "../account-egress-runtime";
+import { withWorkspaceCreditBalance } from "../workspace-credit-balance";
 import type { CodexAccount, CodexAccountCredentials, OcxConfig } from "../../types";
 import type { OAuthCredentials } from "../../oauth/types";
 import type { CatalogDisposition } from "../convergence-types";
@@ -183,12 +185,12 @@ export async function convergeAccountNamespaceCatalog(
 const publishingPoolLogins = new WeakSet<CodexLoginStateRow>();
 
 export async function handleCodexAuthLoginStart(req: Request, config: OcxConfig, convergeCodexCatalog?: CodexAuthCatalogConvergence): Promise<Response> {
-  const body = (await req.json().catch(() => ({}))) as {
-    id?: string;
-    reauth?: boolean;
-    openBrowser?: unknown;
-    device?: unknown;
-  };
+  let body: { id?: string; reauth?: boolean; openBrowser?: unknown; device?: unknown };
+  try { body = await readOptionalManagementJsonBody(req); } catch (error) {
+    rethrowManagementBodyTooLarge(error);
+    return jsonResponse({ error: "Invalid JSON" }, 400);
+  }
+  if (!isJsonObject(body)) return jsonResponse({ error: "body must be an object" }, 400);
   const requestedAccountId = body.id?.trim();
   const reauth = body.reauth === true;
   if (requestedAccountId && !isValidCodexAccountId(requestedAccountId)) {
@@ -300,20 +302,36 @@ export async function handleCodexAuthLoginStart(req: Request, config: OcxConfig,
               let plan = extractChatgptPlanType(undefined, cred.access);
               let quota: Omit<StoredAccountQuota, "updatedAt"> | null = null;
               let policyQuota: Omit<StoredAccountQuota, "updatedAt"> | null = null;
+              let wham: { data: WhamUsageResponse } | undefined;
               // The account's route; a new login has no row yet and takes the provider's.
               const accountTransport = codexAccountFetch(accountId, { newLogin: !reauth });
               try {
                 const tokens = { access_token: cred.access, account_id: oauthAccountId };
+                const signal = AbortSignal.timeout(8000);
                 const resp = await accountTransport("https://chatgpt.com/backend-api/wham/usage", {
                   headers: { Authorization: `Bearer ${tokens.access_token}`, "ChatGPT-Account-Id": tokens.account_id },
-                  signal: AbortSignal.timeout(8000),
+                  signal,
                 });
                 if (resp.ok) {
-                  const data = (await resp.json()) as WhamUsageResponse;
+                  const data = await resp.json();
+                  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid WHAM response");
+                  wham = { data: data as WhamUsageResponse };
                   email = data.email?.trim() || email;
                   plan = nonEmptyPlan(data.plan_type) ?? plan;
-                  quota = parseUsageQuota(data);
-                  policyQuota = poolWhamPolicyObservation(data, quota);
+                  // Keep the access-token plan fallback strictly for the Team workspace balance lookup
+                  // so a stale free/go token claim never suppresses a weekly window WHAM itself reported.
+                  const lookupUsage: WhamUsageResponse = plan ? { ...data, plan_type: plan } : data;
+                  const resolved = await withWorkspaceCreditBalance(
+                    lookupUsage,
+                    { accessToken: tokens.access_token, chatgptAccountId: tokens.account_id },
+                    accountTransport,
+                    signal,
+                  );
+                  const usage: WhamUsageResponse = resolved.credits !== lookupUsage.credits
+                    ? { ...data, credits: resolved.credits }
+                    : data;
+                  quota = parseUsageQuota(usage);
+                  policyQuota = poolWhamPolicyObservation(usage, quota);
                 }
               } catch { /* wham fetch is non-blocking */ }
               if (!ownsPendingFlow()) return;
@@ -435,7 +453,7 @@ export async function handleCodexAuthLoginStart(req: Request, config: OcxConfig,
                 clearCodexPoolRefreshFailure(accountId);
                 if (warmup.validatedAt !== undefined) markCodexAccountValidated(accountId, warmup.validatedAt, generation);
                 clearAccountNeedsReauth(accountId);
-                if (quota) setAccountQuotaFromParsed(accountId, quota, undefined, undefined, policyQuota);
+                setAccountQuotaFromParsed(accountId, quota, undefined, undefined, policyQuota, undefined, false, true, null, wham);
                 // Keep the pool id stable; refresh display metadata after a successful login/reauth.
                 accounts[existingIdx] = withCodexAccountLogLabel({
                   ...accounts[existingIdx],
@@ -469,8 +487,8 @@ export async function handleCodexAuthLoginStart(req: Request, config: OcxConfig,
               }
               // A new quota row is generation-gated by live account ownership. Reconcile the
               // durable config owner first so a partial prior sweep cannot reject this write.
-              if (newAccountPersistence?.status === "committed" && quota) {
-                setAccountQuotaFromParsed(accountId, quota, undefined, undefined, policyQuota);
+              if (newAccountPersistence?.status === "committed") {
+                setAccountQuotaFromParsed(accountId, quota, undefined, undefined, policyQuota, undefined, false, true, null, wham);
               }
               const { catalogRefreshPending } = await convergeAccountNamespaceCatalog(
                 latestConfig,
@@ -565,7 +583,7 @@ export async function handleCodexAuthLoginStart(req: Request, config: OcxConfig,
 }
 
 export async function handleCodexAuthLoginCode(req: Request): Promise<Response> {
-  const body = (await req.json().catch(() => ({}))) as { flowId?: unknown; input?: unknown };
+  const body = (await readManagementJsonFields(req)) as { flowId?: unknown; input?: unknown };
   const flowId = typeof body.flowId === "string" ? body.flowId.trim() : "";
   const input = typeof body.input === "string" ? body.input : "";
   if (!flowId) return jsonResponse({ error: "flowId required" }, 400);
@@ -583,7 +601,7 @@ export async function handleCodexAuthLoginCode(req: Request): Promise<Response> 
 }
 
 export async function handleCodexAuthLoginCancel(req: Request): Promise<Response> {
-  const body: unknown = await req.json().catch(() => null);
+  const body: unknown = await readManagementJsonBodyOr(req, null);
   const suppliedId = body && typeof body === "object" && !Array.isArray(body)
     ? (body as { flowId?: unknown }).flowId : undefined;
   const flowId = typeof suppliedId === "string" ? suppliedId.trim() : "";

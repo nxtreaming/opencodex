@@ -8,7 +8,7 @@ description: Multi-agent, combo, observability, access, integration, system и c
 
 ## Политика агентов
 
-### `ocx agent <status|injection|effort|subagents|fallback|sidecar> ...`
+### `ocx agent <status|injection|effort|subagents|fallback|roles|sidecar|request-user-input|memory-models|compaction-routing> ...`
 
 Управляйте headless-ростером multi-agent, effort cap'ами, prompt injection, fallback'ом и
 настройками sidecar'ов. Для просмотра текущей политики используйте `status`. Как соотносятся
@@ -62,7 +62,7 @@ Codex. При переходах mode и feature flag текущий число�
 
 ## Combo routing
 
-### `ocx combo <list|show|set|remove> ...` · `ocx route combo ...`
+### `ocx combo <list|show|set|remove|test|discover|stats> ...` · `ocx route combo ...`
 
 Управляйте virtual-моделями combo с failover и round-robin. `ocx route combo` — это иерархический
 alias; на данный момент combo — единственный поддерживаемый routing-resource. Цели используют
@@ -74,6 +74,7 @@ ocx route combo set reliable --targets ark/model-a:2,openai/gpt-5.5
 ```
 
 О поведении маршрутизации и рекомендациях по конфигурации см. [Combos](/guides/combos/).
+`ocx combo set <id> --decision-trust-model-profiles on|off|-` (только JEV) управляет тем, использовать ли заметку `modelProfile` как доверенную запись `instructions.model_profiles` для TypeSafe и System One, когда встроенного профиля нет; встроенные профили остаются приоритетными. При включении Decisions использует разрешённый профиль в описаниях выбора, а модель добавляет его в описания опций. `--targets-file` также принимает `costTier` (`"low"`, `"medium"`, `"high"` или `null` для очистки). См. [профили моделей оператора и уровни стоимости](/ru/guides/combos/#operator-model-profiles-and-cost-tiers-for-jev).
 
 ## Observability и debug
 
@@ -122,6 +123,28 @@ ocx access key list --json
 ```
 
 Подтверждение работы нового ключа не является разрешением отозвать старый. Для завершения ротации или удаления старого ключа требуется отдельное явное разрешение на отзыв именно этого ключа. После разрешённой операции снова проверьте список. Не обходите этот порядок прямым вызовом API.
+
+## Наблюдение за логами и использованием
+
+`ocx logs list --classifier-stage all|stage1|stage2` и
+`ocx logs filter --classifier-stage all|stage1|stage2` фильтруют ограниченный live
+snapshot; без параметра выбираются все строки. `all` включает только строки с меткой
+`stage1` или `stage2`, а неизвестные и старые строки без метки не относятся к stage
+и не угадываются. Архивный индекс фильтруется командой
+`ocx logs history --classifier-stage all|stage1|stage2`.
+
+`ocx usage --range 7d --classifier-stage all` строит агрегат за семь дней. Без
+фильтра учитывается весь трафик; `all` означает обе помеченные стадии, а `stage1`
+и `stage2` выбирают одну. Отчёт показывает покрытие. Input включает cache reads. Non-read input показывается только для строк с наблюдаемым
+измерением кеша; его не вычисляют как общий input минус известные cache reads для всех
+строк. Он может включать cache writes. Средняя задержка учитывает только запросы с метрикой задержки. Это
+измерения использования, не сумма потраченных денег и не счёт. Фильтр стадии Usage
+доступен только при обращении к локальному proxy или непосредственно к hub; подключённый
+клиент не может применить его к hub usage.
+
+Записи отражают запросы, наблюдавшиеся прокси. Они не показывают проверки, которые
+Claude Code выполняет только внутри клиента, поэтому не следует считать их полной
+историей всех проверок.
 
 ## Интеграции клиентов
 

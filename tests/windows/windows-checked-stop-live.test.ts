@@ -219,11 +219,36 @@ describe("capped command answers", () => {
   });
 
   test.each([
+    // #9728: es-ES status strings must fit the same one-second budget.
+    ["Listo", "not-running"],
+    ["Deshabilitado", "not-running"],
+    ["En ejecución", "running"],
+    ["EN EJECUCIO\u0301N", "running"],
+    ["En ejecucion", "running"],
+    ["En cola", "running"],
     ["準備完了", "not-running"],
     ["無効", "not-running"],
     ["実行中", "running"],
     ["キューに登録済み", "running"],
-  ])("ja-JP task state %s is read from the CSV without starting PowerShell", async (status, expected) => {
+  ])("es-ES or ja-JP task state %s is read from the CSV without starting PowerShell", async (status, expected) => {
+    const deps = windowsCheckedStopLiveDeps({
+      run: async (program, args) => {
+        expect(program).toBe("schtasks");
+        expect(args).toEqual(["/query", "/tn", "opencodex-proxy", "/fo", "CSV", "/nh"]);
+        return result(0, `"\\opencodex-proxy","N/A","${status}"\r\n`);
+      },
+    });
+    expect(await deps.taskState(1_000)).toBe(expected);
+  });
+
+  // System32\zh-TW\schtasks.exe.mui: Running, Ready, Queued, Disabled. A zh-TW
+  // `schtasks /query /fo CSV /nh` prints the first, second and fourth.
+  test.each([
+    ["就緒", "not-running"],
+    ["已停用", "not-running"],
+    ["執行中", "running"],
+    ["已排入佇列", "running"],
+  ])("zh-TW task state %s is read from the CSV without starting PowerShell", async (status, expected) => {
     const deps = windowsCheckedStopLiveDeps({
       run: async (program, args) => {
         expect(program).toBe("schtasks");
@@ -253,7 +278,7 @@ describe("capped command answers", () => {
     expect(approved).toBe(true);
     expect(await deps(result(0, "ended"), "invalid").endTask(2_000)).toBe("failed");
     expect(approved).toBe(false);
-    expect(await deps(result(0, "ended", "", true)).endTask(2_000)).toBe("failed");
+    expect(await deps(result(0, "ended", "", true)).endTask(2_000)).toBe("timed-out");
     expect(await deps(result(0, "denied")).endTask(2_000)).toBe("denied");
     expect(await deps(result(0, "unverified-registration"), proof, true).endTask(2_000)).toBe("unverified-registration");
     expect(approved).toBe(false);
@@ -560,10 +585,10 @@ function Get-FixtureProcess([int]$enginePid) {
     ["native-reused", "unverified-registration", ""],
     ["native-idle", "not-running", ""],
     ["native-queued", "unverified-registration", ""],
-    ["late-approval", "failed", ""],
-    ["deadline-before-first", "failed", ""],
-    ["deadline-between-stops", "failed", "42"],
-    ["idle-state-deadline", "failed", ""],
+    ["late-approval", "timed-out", ""],
+    ["deadline-before-first", "timed-out", ""],
+    ["deadline-between-stops", "timed-out", "42"],
+    ["idle-state-deadline", "timed-out", ""],
   ]) {
     const native = scenario!.startsWith("native-");
     const helper = fixtureHelper(native);

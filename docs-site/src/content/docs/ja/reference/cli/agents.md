@@ -7,7 +7,7 @@ description: マルチエージェント、コンボ、可観測性、アクセ�
 
 ## エージェントポリシー
 
-### `ocx agent <status|injection|effort|subagents|fallback|sidecar> ...`
+### `ocx agent <status|injection|effort|subagents|fallback|roles|sidecar|request-user-input|memory-models|compaction-routing> ...`
 
 ヘッドレス マルチエージェントロスター、エフォート キャップ、プロンプト インジェクション、フォールバック、サイドカー設定を管理します。現在のポリシーには `status` を使用します。サーフェス モード、委任、エフォート、およびフォールバック動作がどのように組み合わされるかについては、[サブエージェントサーフェス](/guides/sub-agent-surface/) を参照してください。
 
@@ -54,7 +54,7 @@ ocx v2 threads 16
 
 ## コンボルーティング
 
-### `ocx combo <list|show|set|remove> ...`・`ocx route combo ...`
+### `ocx combo <list|show|set|remove|test|discover|stats> ...`・`ocx route combo ...`
 
 コンボフェイルオーバーとラウンドロビン仮想モデルを管理します。 `ocx route combo` は階層別名です。 combo は現在サポートされているルーティング リソースです。ターゲットは`provider/model[:weight],provider/model[:weight]`を使用します。
 
@@ -64,6 +64,7 @@ ocx route combo set reliable --targets ark/model-a:2,openai/gpt-5.5
 ```
 
 ルーティングの動作と設定ガイダンスについては、「[コンボ](/guides/combos/)」を参照してください。
+`ocx combo set <id> --decision-trust-model-profiles on|off|-` (JEV 専用) は、組み込みプロファイルがない場合に `modelProfile` メモを TypeSafe と System One の信頼された `instructions.model_profiles` エントリとして使うかを制御します。組み込みプロファイルは引き続き優先され、有効時は Decisions が解決済みプロファイルを選択肢説明に使い、モデル バックエンドがオプション説明に追加します。`--targets-file` では `costTier` (`"low"`、`"medium"`、`"high"`、または消去する `null`) も指定できます。詳しくは [JEV のオペレーター モデル プロファイルとコスト ティア](/ja/guides/combos/#operator-model-profiles-and-cost-tiers-for-jev) を参照してください。
 
 ## 可観測性とデバッグ
 

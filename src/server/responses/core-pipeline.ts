@@ -28,8 +28,14 @@ import { formatErrorResponse } from "../../bridge";
 import { InvalidRetainedCompactionSummary, prepareCompactionRetention } from "./compaction-retention";
 import { responsesHasInstructionImage } from "../../adapters/claude-cli/instruction-images";
 import { markResponseNonReplayable } from "../../lib/upstream-retry";
-import { agyAcpPreflightResponse } from "./agy-acp-preflight";
+import { localAcpPreflightResponse } from "./vibe-acp-preflight";
 import { commandCodeDecisionRouteRefusal } from "./command-code-decision-refusal";
+import { runTurnAdapterSseResponses } from "./core-lifetime";
+import { wrapSessionInspectorResponse } from "../../session-inspector/request-log-hook";
+import { COMPACT_CONTEXT_UNAVAILABLE_MESSAGE } from "./core-replay";
+import { compactReplayInputSnapshot, routedCompactLacksReadableHistory } from "./compact-readable-guard";
+import { jsonProviderContextOverflowResponse } from "./context-overflow";
+import { prepareCompactionProtection } from "./compaction-protection";
 
 /** Compose request phases while retaining the original admission-finally ownership. */
 export async function handleResponsesInner(
@@ -54,13 +60,28 @@ export async function handleResponsesInner(
     // reported as a compaction-recovery source route either.
     const decisionRefusal = commandCodeDecisionRouteRefusal(requestState.route.provider, requestState.parsed.modelId, logCtx);
     if (decisionRefusal) return decisionRefusal;
+    const routedCompactReplayGuard = options.compactionRecoveryKind === "compaction-v1"
+      && requestState.parsed._compactionRequest === true;
+    const compactReplayInputBefore = routedCompactReplayGuard ? compactReplayInputSnapshot(requestState.parsed) : undefined;
     const transportState = await prepareResponsesTransport(requestContext, admissionState, requestState);
     if (transportState instanceof Response) return markProxyError(transportState);
-    const agyAcpRefusal = agyAcpPreflightResponse({
-      adapterName: transportState.runTurnAdapter.name, requestHeaders: req.headers,
+    if (routedCompactReplayGuard && routedCompactLacksReadableHistory({
+      parsed: requestState.parsed, provider: transportState.initialAdapterProvider,
+      adapterName: transportState.adapter.name, beforeInput: compactReplayInputBefore,
+    })) {
+      return jsonProviderContextOverflowResponse(COMPACT_CONTEXT_UNAVAILABLE_MESSAGE);
+    }
+    const compactionProtection = prepareCompactionProtection({
+      req, config, logCtx, options, parsed: requestState.parsed, provider: transportState.initialAdapterProvider,
+      providerName: requestState.route.providerName, adapterName: transportState.adapter.name,
+    });
+    if (compactionProtection.refusal) return compactionProtection.refusal;
+    const agyAcpRefusal = localAcpPreflightResponse({
+      adapterName: transportState.runTurnAdapter.name, provider: requestState.route.provider, requestHeaders: req.headers,
       forwardHeaders: requestState.selectedForwardHeaders, body: requestState.parsed._rawBody, comboAttempt: options.comboAttempt === true,
       internalDecisionCall: options.internalDecisionCall === true, subagentFallback: requestState.subagentFallbackSelected,
       inboundTransport: options.inboundTransport, unattendedHttpTurn: options.agyAcpUnattendedHttpTurn, logCtx,
+      policyRoute: requestState.route.routeKind === "policy" || options.policyFallbackCandidate !== undefined,
     });
     if (agyAcpRefusal) return agyAcpRefusal;
     const hostedAdvisorRefusal = initialHostedAdvisorSpendRefusal(requestContext, requestState, transportState);
@@ -164,7 +185,11 @@ export async function handleResponsesInner(
       );
     };
     const response = await execute();
-    return retention ? retention.deliver(response) : response;
+    if (response.ok) compactionProtection.accepted();
+    const delivered = retention ? retention.deliver(response) : response;
+    const wrapped = wrapSessionInspectorResponse(logCtx, delivered, "openai-responses");
+    if (wrapped !== delivered && runTurnAdapterSseResponses.has(delivered)) runTurnAdapterSseResponses.add(wrapped);
+    return wrapped;
   } catch (error) {
     retention?.dispose();
     if (error instanceof InvalidRetainedCompactionSummary) return formatErrorResponse(502, "invalid_compaction_summary", error.message);

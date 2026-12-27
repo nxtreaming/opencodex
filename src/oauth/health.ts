@@ -2,7 +2,9 @@ import { isAnthropicInstanceId } from "../providers/anthropic-instance-id";
 import type { MainAccountHardLockStatus } from "../codex/main-account-hard-lock";
 import type { MainAccountExternalUsageWarning } from "../codex/main-account-external-usage";
 import { getCodexAccountHealthSnapshot, type CodexCooldownSource } from "../codex/routing";
+import { runPassiveReadSync } from "../lib/passive-read";
 import { anthropicRoutingFor } from "./anthropic-routing";
+import { genericAccountEffectiveCooldownSnapshot } from "./generic-account-health-store";
 import { isAccountNeedsReauth } from "../codex/account-runtime-state";
 import { getCodexAccountCredential, listCodexAccountIds, readCodexAccountRecord } from "../codex/account-store";
 import { MAIN_CODEX_ACCOUNT_ID } from "../codex/main-account";
@@ -12,11 +14,12 @@ import { maskAccountId } from "../lib/privacy";
 import { findLiveProxy } from "../server/proxy-liveness";
 import { fetchBoundLocalManagementRead } from "../server/local-management-read-client";
 import { accountNeedsReauthForStatus, loadAuthStore, peekAuthStore, peekOAuthRefreshIntent, readOAuthRefreshIntent } from "./store";
+import type { CodexAccountCredentialRecord } from "../types";
 import type { ProviderAccount } from "./types";
 
 export type OAuthAccountHealth =
   | { status: "healthy" }
-  | { status: "cooldown"; until: string; reason: "rate_limit" | "quota" }
+  | { status: "cooldown"; until: string; reason: "rate_limit" | "quota"; scope?: "account" | "family" }
   | { status: "reauth_required"; reason: OAuthReauthReason }
   | { status: "warning"; reason: "refresh_conflict" | "metadata_mismatch" | "stale_credentials" | "validation_pending" };
 
@@ -82,6 +85,7 @@ export function projectOAuthAccountHealth(input: {
   reauthReason?: OAuthReauthReason;
   cooldownUntilMs?: number;
   cooldownReason?: "rate_limit" | "quota";
+  cooldownScope?: "account" | "family";
   warningReason?: OAuthWarningReason;
   now?: number;
 }): OAuthAccountHealth {
@@ -98,6 +102,7 @@ export function projectOAuthAccountHealth(input: {
       status: "cooldown",
       until: new Date(input.cooldownUntilMs).toISOString(),
       reason: input.cooldownReason ?? "quota",
+      ...(input.cooldownScope ? { scope: input.cooldownScope } : {}),
     };
   }
   if (input.warningReason) {
@@ -216,17 +221,27 @@ export function projectStoredOAuthAccountHealth(
   const anthropicSnap = isAnthropicInstanceId(provider)
     ? anthropicRoutingFor(provider).getAnthropicAccountHealthSnapshot(account.id, now)
     : null;
+  const genericSnap = !anthropicSnap
+    ? (opts.observeOnly === true
+      ? runPassiveReadSync(() => genericAccountEffectiveCooldownSnapshot(provider, account.id, now))
+      : genericAccountEffectiveCooldownSnapshot(provider, account.id, now))
+    : null;
   const needsReauth = accountNeedsReauthForStatus(provider, account, now);
   return projectOAuthAccountHealth({
     needsReauth,
     reauthReason: needsReauth
       ? (account.needsReauthCause === "tos_violation" ? "tos_violation" : account.needsReauthReason ?? "refresh_failed")
       : undefined,
-    cooldownUntilMs: anthropicSnap?.cooldownUntil,
+    cooldownUntilMs: anthropicSnap?.cooldownUntil ?? genericSnap?.cooldownUntil,
     // Same mapping as the Codex pool's `cooldownReasonFromSource`: only a Retry-After is
     // request-rate throttling. A reset-derived cooldown means a usage window is spent, which
     // is quota, and reporting it as a rate limit would tell the operator to retry shortly.
-    cooldownReason: anthropicSnap?.cooldownSource === "retry-after" ? "rate_limit" : anthropicSnap ? "quota" : undefined,
+    cooldownReason: anthropicSnap
+      ? (anthropicSnap.cooldownSource === "retry-after" ? "rate_limit" : "quota")
+      : genericSnap
+        ? (genericSnap.cooldownSource === "retry-after" || genericSnap.cooldownSource === "default" ? "rate_limit" : "quota")
+        : undefined,
+    cooldownScope: genericSnap?.scope,
     warningReason: detectOAuthWarning(provider, account, opts.observeOnly === true, now),
     now,
   });
@@ -237,11 +252,13 @@ export function projectCodexAccountHealth(input: {
   needsReauth: boolean;
   reauthReason?: "unauthorized" | "forbidden" | "refresh_failed";
   now?: number;
+  storeRecord?: CodexAccountCredentialRecord | null;
 }): CodexPoolAccountHealth {
   // One read serves every verdict below. Each lookup re-reads and re-hardens the whole store
   // file, and the main account lives in the native Codex auth file rather than the pool store,
   // so a lookup for it could only ever miss.
-  const stored = input.accountId !== MAIN_CODEX_ACCOUNT_ID ? readCodexAccountRecord(input.accountId) : null;
+  const stored = input.accountId === MAIN_CODEX_ACCOUNT_ID ? null
+    : input.storeRecord !== undefined ? input.storeRecord : readCodexAccountRecord(input.accountId);
   const record = stored?.deletedAt == null ? stored : null;
 
   // A successful quota read is not evidence that model authorization recovered.
@@ -389,7 +406,9 @@ export function collectOAuthHealthEntries(
   return entries;
 }
 
-export type CodexMainAccountPolicyHealth = MainAccountHardLockStatus & { externalUsage?: MainAccountExternalUsageWarning };
+/** The aggregate policy projection; per-window detail stays on the settings and account-list surfaces. */
+export type CodexMainAccountPolicyHealth = Omit<MainAccountHardLockStatus, "windows" | "recheck">
+  & { externalUsage?: MainAccountExternalUsageWarning };
 
 type ProxyCodexAccountHealth = {
   mainAccountHardLock?: unknown;

@@ -6,14 +6,14 @@ import { AccountCreditsToggle, CreditsOnBadge } from "./CodexCreditSpend";
 import CodexCreditsRow from "./CodexCreditsRow";
 import { useI18n } from "../i18n/shared";
 import { CodexPauseToggleLabel, CodexPinnedBadge, CodexTicketBadge } from "./codex-account-pool-helpers";
+import CircuitBreakerPill from "./pool/CircuitBreakerPill";
 import type { CodexAccountEntry, CodexAccountLoadState } from "./codex-account-pool-types";
 import type { CodexAccountModeState } from "../codex-multi-state";
 import type { TFn } from "../i18n/shared";
 import type { MainDeviceReauthState } from "./use-main-device-reauth";
 import { LoginHint } from "./login-url-block";
 import type { NoticeTone } from "../ui";
-import { navigateHash } from "../hash-routing";
-import { hardLockThresholds } from "../hooks/useCodexAccountPool";
+import { MainHardLockBanner } from "./main-hard-lock-banner";
 import QuotaBars from "./QuotaBars";
 import { AccountMore, AccountRow, AccountSetting } from "./v2-accounts/account-row";
 import { InlineBanner } from "./v2-accounts/surface";
@@ -30,6 +30,9 @@ import {
 
 export function CodexAccountPoolMainCard({
   t,
+  apiBase = "",
+  targetKey,
+  onHardLockChanged = async () => true,
   main,
   isMainActive,
   accountModeState,
@@ -57,6 +60,9 @@ export function CodexAccountPoolMainCard({
   loading = false,
 }: {
   t: TFn;
+  apiBase?: string;
+  targetKey?: string;
+  onHardLockChanged?: () => Promise<boolean>;
   main: CodexAccountEntry | undefined;
   creditsVisible?: boolean;
   loading?: boolean;
@@ -97,7 +103,7 @@ export function CodexAccountPoolMainCard({
   } | undefined;
 }) {
   const { locale } = useI18n();
-  const showCredits = creditsVisible === true && main?.credits !== undefined;
+  const showCredits = creditsVisible === true && main?.hasCredential === true;
   const mainFallbackLabel = t("codexAuth.codexApp");
   const mainId = main?.id ?? "__main__";
   const mainSwitchEntry: CodexAccountEntry = {
@@ -160,6 +166,9 @@ export function CodexAccountPoolMainCard({
         {main && <CodexTicketBadge t={t} account={{ ...main, id: "__main__" } as CodexAccountEntry} onClick={() => onOpenReset({ ...main, id: "__main__" } as CodexAccountEntry)} />}
         {healthLabel && (
           <span className={oauthHealthBadgeClass(main?.health?.status)}>{healthLabel}</span>
+        )}
+        {inCooldown && (
+          <CircuitBreakerPill state="open" until={main?.health?.until} showClosed={false} />
         )}
         {showReauth && !healthLabel && <span className="badge badge-amber">{t("codexAuth.needsReauth")}</span>}
         {!main?.paused && !hardLocked && !isMainActive && (
@@ -244,15 +253,7 @@ export function CodexAccountPoolMainCard({
     >
       {(policy?.enabled || policy?.externalUsage || healthSummary || inCooldown || showReauth || showDoctor) && (
         <div className="acc-row__notes">
-          {policy?.enabled && (
-            <div className={`codex-main-hard-lock-status${hardLocked ? " is-blocked" : ""}`}>
-              <p role="status">{t(hardLocked ? "codexAuth.mainHardLockBlocked"
-                : policy.state === "ready" ? "codexAuth.mainHardLockMonitoring" : "codexAuth.mainHardLockUnknown", hardLockThresholds(policy.thresholds))}</p>
-              {onManageMainHardLock
-                ? <button type="button" className="link-btn" onClick={onManageMainHardLock}>{t("codexAuth.mainHardLockManage")}</button>
-                : <button type="button" className="link-btn" onClick={() => navigateHash("codex-set")}>{t("codexAuth.mainHardLockManage")}</button>}
-            </div>
-          )}
+          {policy?.enabled && <MainHardLockBanner key={`${targetKey ?? apiBase}:${apiBase}`} policy={policy} apiBase={apiBase} targetKey={targetKey} identity={main ? `${main.logLabel ?? ""}:${main.email}` : undefined} onChanged={onHardLockChanged} onManage={onManageMainHardLock} />}
           {policy?.externalUsage && <div className="codex-main-hard-lock-status is-blocked"><p role="status">{t("codexAuth.mainExternalUsageWarning")}</p></div>}
           {healthSummary && (
             <div className="card-sub faint"><span>{healthSummary}</span>{doctorButton}</div>
@@ -360,7 +361,7 @@ export function CodexAccountPoolPageHead({
       style={embedded ? { justifyContent: "flex-end", marginBottom: 8 } : undefined}
     >
       {!embedded && <h2 className="page-title">{t("nav.codexAuth")}</h2>}
-      <div className={embedded ? "row" : "codex-auth-page-head__actions"}>
+      <div className="codex-auth-page-head__actions">
         <span
           className={`codex-auth-page-head__feedback${actionFeedbackTone === "ok" ? " is-ok" : ""}${actionFeedbackTone === "warn" ? " is-warn" : ""}${actionFeedbackTone === "err" ? " is-err" : ""}`}
           role="status"

@@ -3,6 +3,41 @@ title: "Puente de imágenes"
 description: "Enruta las llamadas a la herramienta alojada image_generation hacia xAI Grok Imagine al usar un proveedor distinto de OpenAI."
 ---
 
+<a id="optional-image-tools-for-mcp-clients"></a>
+
+## Herramientas de imagen opcionales para clientes MCP
+
+Estas herramientas utilizan el endpoint de imágenes de forma independiente del puente de herramientas alojadas.
+El proxy debe escuchar en el puerto configurado explícitamente en un archivo de configuración válido.
+
+Inicia primero el proxy local y configura su ruta de imágenes. En un cliente MCP
+stdio, sustituye `IMAGE_MODEL_ID` por un ID admitido por esa ruta.
+
+```json
+{
+  "mcpServers": {
+    "ocx-media": {
+      "command": "ocx",
+      "args": ["media", "mcp", "--model", "IMAGE_MODEL_ID"]
+    }
+  }
+}
+```
+
+Repite `--model` para permitir más ID. `list_media_models` devuelve esta lista
+sin comprobar disponibilidad ni precios. `generate_image` recibe un prompt,
+un modelo permitido y un tamaño opcional, y devuelve una imagen en línea.
+El proxy local debe pertenecer al directorio OpenCodex actual y la generación se
+rechaza antes del envío si el puente de imágenes activo o la ruta alternativa
+sustituirían el modelo solicitado por otro diferente.
+El modelo de chat no cambia. No se admiten hubs remotos ni proxies que requieran
+una clave de cliente independiente.
+
+El proxy controla el enrutamiento y la facturación. Exige aprobación de la
+herramienta en tu cliente si deseas confirmar cada cargo. La herramienta envía
+un único POST y espera hasta 180 segundos. Comprueba el uso antes de reintentar
+una solicitud cancelada o agotada porque el proveedor puede completarla igualmente.
+
 <a id="overview"></a>
 
 ## Descripción general
@@ -17,6 +52,8 @@ Cuando enrutas Codex mediante un modelo distinto de OpenAI (Claude, Gemini, Grok
 - Añade un proveedor `xai` con una **clave API**. El puente Responses usa el destino de imágenes de xAI del registro (`https://api.x.ai/v1`) e ignora cualquier cambio de `baseUrl` para esas llamadas. OAuth o `ocx login xai` por sí solos **no activan este bucle sidecar**. La misma opción `bridgeEnabled` sí activa el relé independiente de `/v1/images`, que permite al cliente integrado `image_gen` usar Imagine con la autorización de Grok CLI. Consulta [Generación de imágenes integrada](/es/guides/codex-integration/#built-in-image-generation-image_gen). Si existe un proveedor xAI pero carece tanto de esa autorización como de una clave API, `/v1/images` devuelve un error sin recurrir a ChatGPT. Si no existe ningún proveedor xAI, el relé no atiende la solicitud y la selección normal puede elegir un proveedor de imágenes ChatGPT configurado.
 
   El relé solo administra esa ruta si no se ha configurado un proveedor de imágenes: requiere `images.bridgeEnabled` en `true` y que se omita `images.provider`. Si estableces `images.provider` explícitamente, `/v1/images` usa ese proveedor y devuelve sus errores de validación sin volver a intentar mediante xAI.
+
+  En las ediciones enrutadas a xAI, el menor entre `maxInboundBodyBytes` y 100 MiB limita la solicitud JSON descomprimida. Cada imagen en línea puede contener unos 66,7 MiB de texto base64. Las imágenes en línea distintas comparten un presupuesto de 100 MiB de datos codificados. Las URL de imagen HTTPS cuentan para el límite de cinco fuentes y no añaden datos de imagen en línea.
 
   ```json
   {

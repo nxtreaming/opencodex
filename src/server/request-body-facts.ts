@@ -11,7 +11,16 @@ export interface RequestBodyEntryField { requestBody?: RequestBodyFacts }
  * the request it hands to the handler to that request's log context, and the reader fills the holder
  * of the request it reads. Nothing is retained beyond the Request itself (WeakMap).
  */
-export interface RequestBodyFactsHolder { facts?: RequestBodyFacts }
+export interface RequestBodyFactsHolder {
+  facts?: RequestBodyFacts;
+  /** Request bytes this turn handled that `facts` does not cover: restored history, or a body its own reader took. */
+  extraBytes?: number;
+}
+
+/** Everything a turn's request held in memory, for the reclaim after it ends (#10279). Never a log field. */
+export function handledRequestBytes(holder: RequestBodyFactsHolder): number {
+  return (holder.facts?.decodedBytes ?? 0) + (holder.extraBytes ?? 0);
+}
 
 const holders = new WeakMap<Request, RequestBodyFactsHolder>();
 
@@ -34,6 +43,12 @@ export function recordRequestBodyFacts(req: Request, wireBytes: number, contentE
   if (encoding === null) return;
   const facts = normalizeRequestBodyFacts({ wireBytes, encoding, decodedBytes });
   if (facts) requestBodyFactsHolder(req).facts = facts;
+}
+
+/** #9434: once the body is parsed, how long reading, decoding and parsing it took. */
+export function recordRequestBodyReceiveMs(req: Request, startedAt: number, endedAt: number): void {
+  const facts = requestBodyFactsHolder(req).facts;
+  if (facts) facts.receiveMs = Math.max(0, Math.round(endedAt - startedAt));
 }
 
 /** The log context side: the facts of the request the turn read, if it read one. */

@@ -7,7 +7,7 @@ description: 多代理、組合、可觀測性、存取、整合、系統與設�
 
 ## 代理政策
 
-### `ocx agent <status|injection|effort|subagents|fallback|sidecar> ...`
+### `ocx agent <status|injection|effort|subagents|fallback|roles|sidecar|request-user-input|memory-models|compaction-routing> ...`
 
 管理無頭多代理名冊、effort 上限、prompt 注入、fallback 與 sidecar 設定。使用 `status` 查看目前政策。關於介面模式、委派、effort 與 fallback 行為如何搭配運作，請見[子代理介面](/zh-tw/guides/sub-agent-surface/)。
 
@@ -52,7 +52,7 @@ ocx v2 threads 16
 
 ## 組合路由
 
-### `ocx combo <list|show|set|remove> ...` · `ocx route combo ...`
+### `ocx combo <list|show|set|remove|test|discover|stats> ...` · `ocx route combo ...`
 
 管理組合 failover 與 round-robin 虛擬模型。`ocx route combo` 是階層式別名；組合是目前支援的路由資源。目標使用
 `provider/model[:weight],provider/model[:weight]`。
@@ -63,6 +63,7 @@ ocx route combo set reliable --targets ark/model-a:2,openai/gpt-5.5
 ```
 
 關於路由行為與設定指引，請見[組合](/zh-tw/guides/combos/)。
+`ocx combo set <id> --decision-trust-model-profiles on|off|-`（僅適用於 JEV）控制沒有內建設定檔時是否將 `modelProfile` 備註用作 TypeSafe 與 System One 的受信任 `instructions.model_profiles` 項目；內建設定檔仍具權威。啟用時 Decisions 會在選擇描述中使用解析後的設定檔，模型後端則將其附加至選項描述。`--targets-file` 也接受 `costTier`（`"low"`、`"medium"`、`"high"`，或用於清除的 `null`）。請見 [JEV 的營運者模型設定檔與成本層級](/zh-tw/guides/combos/#operator-model-profiles-and-cost-tiers-for-jev)。
 
 ## 可觀測性與除錯
 

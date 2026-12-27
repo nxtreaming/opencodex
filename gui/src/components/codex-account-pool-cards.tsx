@@ -16,6 +16,7 @@ import { AccountMore, AccountRow, AccountSetting } from "./v2-accounts/account-r
 import { InlineBanner } from "./v2-accounts/surface";
 import CodexCreditsRow from "./CodexCreditsRow";
 import { CodexPauseToggleLabel, CodexPinnedBadge, CodexTicketBadge } from "./codex-account-pool-helpers";
+import CircuitBreakerPill from "./pool/CircuitBreakerPill";
 import {
   doctorCopyButtonLabel,
   formatOAuthHealthLabel,
@@ -102,7 +103,7 @@ export function CodexAccountPoolCards({
   return (
     <>
       {pool.map(a => {
-        const showCredits = creditsVisible === true && a.credits !== undefined;
+        const showCredits = creditsVisible === true && a.hasCredential === true;
         const healthStatus = a.health?.status;
         const planExcluded = a.selectionExcludedReason === "plan_excluded";
         const showReauth = Boolean(a.needsReauth) || oauthHealthShowsReauth(healthStatus);
@@ -145,6 +146,9 @@ export function CodexAccountPoolCards({
               <CodexTicketBadge t={t} account={a} onClick={() => onOpenReset(a)} />
               {healthLabel && (
                 <span className={oauthHealthBadgeClass(healthStatus)}>{healthLabel}</span>
+              )}
+              {inCooldown && (
+                <CircuitBreakerPill state="open" until={a.health?.until} showClosed={false} />
               )}
               {showReauth && !healthLabel && <span className="badge badge-amber">{t("codexAuth.needsReauth")}</span>}
             </>}

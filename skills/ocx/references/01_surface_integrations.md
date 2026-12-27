@@ -8,44 +8,7 @@
 Use these declarations to choose a task, then check its flags and authority before execution.
 Non-mutating probes may still contact providers, consume quota or refresh caches.
 
-Declared capabilities: 41.
-
-### `ocx claude config`
-
-Usage: `ocx claude config status [--json]; ocx claude config set [--enabled <on|off>] [--auth-mode <auto|proxy|subscription>] [--system-env <on|off>] [--fast-mode <on|off>] [--auto-context <on|off>] [--compact-window <tokens|default>] [--context-accounting <1m|200k>] [--inject-agents <on|off>] [--native-passthrough <on|off>] [--small-fast-model <id|->] [--model-map <from=to,...|->] [--blocked-skills <name,name|->] [--web-model <id|->] [--web-backend <openai|anthropic|xai|gemini|exa|->] [--vision-model <id|->] [--vision-backend <openai|anthropic|->] [--json]; or ocx claude config set --first-party <on|off> [--json]`
-
-Read or update Claude Code settings, including independent CLI first-party routing.
-
-State-changing: yes. JSON mode: `payload`.
-
-| Method | Route |
-|---|---|
-| GET | `/api/claude-code` |
-| PUT | `/api/claude-code` |
-
-| Flag | Value | Meaning |
-|---|---|---|
-| `--enabled` | string | on or off. |
-| `--auth-mode` | string | auto, proxy or subscription. |
-| `--system-env` | string | on or off. |
-| `--fast-mode` | string | on or off. |
-| `--auto-context` | string | on or off. |
-| `--compact-window` | string | Positive token count or default to clear. |
-| `--context-accounting` | string | 1m (default) or 200k. |
-| `--inject-agents` | string | on or off. |
-| `--native-passthrough` | string | on or off; off routes bare Claude models through opencodex instead of Claude Code's own login. |
-| `--small-fast-model` | string | Model ID; - clears. |
-| `--model-map` | string | Comma-separated from=to mappings; - clears. |
-| `--blocked-skills` | string | Comma-separated names; - clears. |
-| `--web-model` | string | Model ID; - clears. |
-| `--web-backend` | string | openai, anthropic, xai, gemini, exa or -. |
-| `--vision-model` | string | Model ID; - clears. |
-| `--vision-backend` | string | openai, anthropic or -. |
-| `--first-party` | string | on or off; must be the only setting. |
-| `--json` | boolean | Emit the result as JSON. |
-
-- At least one setting is required. --first-party must be set alone and writes Claude settings immediately.
-- Clear both helper model and backend with - to restore inheritance. Preserve shared_proxy_retained warnings.
+Declared capabilities: 48.
 
 ### `ocx claude intercept start`
 
@@ -231,6 +194,48 @@ State-changing: yes. JSON mode: `payload`.
 - status/show/list reads all clients, one client or Aside profiles. history/journal reads rollback records; expired snapshots stay visible.
 - enable/disable requires --client; an omitted Aside --profile toggles all profiles. Each toggle is this Home's own decision, like the dashboard: once the Home uses route intent it is recorded so ocx sync keeps it, and linked Children keep their defaults (ocx route to <client> on|off changes those). --overwrite-conflict applies only to enable.
 - restore requires --op (alias --op-id); --client requires --profile and only Aside supports that profile selector. --confirm-drift is an explicit user waiver, never auto-retried. Use client preview or restore --preview to inspect a change, history remove --op ID --yes to retire a journal row, and sync --client aside to refresh managed profiles.
+
+### `ocx claude config`
+
+Usage: `ocx claude config status [--json]; ocx claude config set [--enabled <on|off>] [--auth-mode <auto|proxy|subscription>] [--system-env <on|off>] [--fast-mode <on|off>] [--auto-context <on|off>] [--compact-window <tokens|default>] [--context-accounting <1m|200k>] [--inject-agents <on|off>] [--native-passthrough <on|off>] [--small-fast-model <id|->] [--model-map <from=to,...|->] [--classifier-model <id|->] [--classifier-fallbacks <id,id|->] [--classifier-stage1 <id|native|->] [--classifier-effort <none|minimal|low|medium|high|xhigh|max|->] [--classifier-stage1-effort <none|minimal|low|medium|high|xhigh|max|->] [--blocked-skills <name,name|->] [--web-model <id|->] [--web-backend <openai|anthropic|xai|gemini|exa|->] [--vision-model <id|->] [--vision-backend <openai|anthropic|->] [--json]; or ocx claude config set --first-party <on|off> [--json]`
+
+Read or update Claude Code settings, including independent CLI first-party routing.
+
+State-changing: yes. JSON mode: `payload`.
+
+| Method | Route |
+|---|---|
+| GET | `/api/claude-code` |
+| PUT | `/api/claude-code` |
+
+| Flag | Value | Meaning |
+|---|---|---|
+| `--enabled` | string | on or off. |
+| `--auth-mode` | string | auto, proxy or subscription. |
+| `--system-env` | string | on or off. |
+| `--fast-mode` | string | on or off. |
+| `--auto-context` | string | on or off. |
+| `--compact-window` | string | Positive token count or default to clear. |
+| `--context-accounting` | string | 1m (default) or 200k. |
+| `--inject-agents` | string | on or off. |
+| `--native-passthrough` | string | on or off; off routes bare Claude models through opencodex instead of Claude Code's own login. |
+| `--small-fast-model` | string | Model ID; - clears. |
+| `--model-map` | string | Comma-separated from=to mappings; - clears. |
+| `--classifier-model` | string | Auto Mode classifier route (provider/model); - clears. |
+| `--classifier-fallbacks` | string | Comma-separated fallback classifier routes; - clears. |
+| `--classifier-stage1` | string | Stage-1 fast-screen route (provider/model or native); - clears. |
+| `--classifier-effort` | string | Stage-2/default classifier effort (none..max); - clears. |
+| `--classifier-stage1-effort` | string | Stage-1 classifier effort (none..max); - clears. |
+| `--blocked-skills` | string | Comma-separated names; - clears. |
+| `--web-model` | string | Model ID; - clears. |
+| `--web-backend` | string | openai, anthropic, xai, gemini, exa or -. |
+| `--vision-model` | string | Model ID; - clears. |
+| `--vision-backend` | string | openai, anthropic or -. |
+| `--first-party` | string | on or off; must be the only setting. |
+| `--json` | boolean | Emit the result as JSON. |
+
+- At least one setting is required. --first-party must be set alone and writes Claude settings immediately.
+- Clear both helper model and backend with - to restore inheritance. Preserve shared_proxy_retained warnings.
 
 ### `ocx grok status`
 
@@ -522,7 +527,7 @@ State-changing: no. JSON mode: `payload`.
 
 ### `ocx claude config set`
 
-Usage: `ocx claude config set [--enabled <on|off>] [--auth-mode <auto|proxy|subscription>] [--system-env <on|off>] [--fast-mode <on|off>] [--auto-context <on|off>] [--compact-window <tokens|default>] [--context-accounting <1m|200k>] [--inject-agents <on|off>] [--native-passthrough <on|off>] [--small-fast-model <id|->] [--model-map <from=to,...|->] [--blocked-skills <name,name|->] [--web-model <id|->] [--web-backend <openai|anthropic|xai|gemini|exa|->] [--vision-model <id|->] [--vision-backend <openai|anthropic|->] [--json]; or ocx claude config set --first-party <on|off> [--json]`
+Usage: `ocx claude config set [--enabled <on|off>] [--auth-mode <auto|proxy|subscription>] [--system-env <on|off>] [--fast-mode <on|off>] [--auto-context <on|off>] [--compact-window <tokens|default>] [--context-accounting <1m|200k>] [--inject-agents <on|off>] [--native-passthrough <on|off>] [--small-fast-model <id|->] [--model-map <from=to,...|->] [--classifier-model <id|->] [--classifier-fallbacks <id,id|->] [--classifier-stage1 <id|native|->] [--classifier-effort <none|minimal|low|medium|high|xhigh|max|->] [--classifier-stage1-effort <none|minimal|low|medium|high|xhigh|max|->] [--blocked-skills <name,name|->] [--web-model <id|->] [--web-backend <openai|anthropic|xai|gemini|exa|->] [--vision-model <id|->] [--vision-backend <openai|anthropic|->] [--json]; or ocx claude config set --first-party <on|off> [--json]`
 
 Change Claude Code settings through the runtime owner.
 
@@ -546,6 +551,11 @@ State-changing: yes. JSON mode: `payload`.
 | `--native-passthrough` | string | on or off; off routes bare Claude models through opencodex instead of Claude Code's own login. |
 | `--small-fast-model` | string | Model ID; - clears. |
 | `--model-map` | string | Comma-separated from=to mappings; - clears. |
+| `--classifier-model` | string | Auto Mode classifier route (provider/model); - clears. |
+| `--classifier-fallbacks` | string | Comma-separated fallback classifier routes; - clears. |
+| `--classifier-stage1` | string | Stage-1 fast-screen route (provider/model or native); - clears. |
+| `--classifier-effort` | string | Stage-2/default classifier effort (none..max); - clears. |
+| `--classifier-stage1-effort` | string | Stage-1 classifier effort (none..max); - clears. |
 | `--blocked-skills` | string | Comma-separated names; - clears. |
 | `--web-model` | string | Model ID; - clears. |
 | `--web-backend` | string | openai, anthropic, xai, gemini, exa or -. |
@@ -557,6 +567,82 @@ State-changing: yes. JSON mode: `payload`.
 - At least one setting is required. --first-party must be set alone and writes Claude settings immediately.
 - --native-passthrough checks support on the running proxy before sending the settings update.
 - Clear both helper model and backend with - to restore inheritance. Preserve shared_proxy_retained warnings.
+
+### `ocx claude remote add`
+
+Usage: `ocx claude remote add <host> [--port <remotePort>] [--no-provision] [--json]`
+
+Provision a remote SSH host for 1P Claude intercept and start its reverse tunnel.
+
+State-changing: yes. JSON mode: `payload`.
+
+| Method | Route |
+|---|---|
+| POST | `/api/claude-remote` |
+
+| Flag | Value | Meaning |
+|---|---|---|
+| `--port` | string | Remote loopback port bound by ssh -R (defaults to local intercept port). |
+| `--no-provision` | boolean | Skip remote CA and settings.json provisioning; start reverse tunnel only. |
+| `--json` | boolean | Emit the result as JSON. |
+
+- Sends only the public intercept CA certificate (never private keys) and refuses to overwrite foreign remote proxy settings.
+
+### `ocx claude remote remove`
+
+Usage: `ocx claude remote remove <host> [--keep-remote-files] [--json]`
+
+Stop a remote SSH host's reverse tunnel and clean up provisioned remote files.
+
+State-changing: yes. JSON mode: `payload`.
+
+| Method | Route |
+|---|---|
+| DELETE | `/api/claude-remote/{host}` |
+
+| Flag | Value | Meaning |
+|---|---|---|
+| `--keep-remote-files` | boolean | Remove from local config and stop the tunnel without modifying remote files. |
+| `--json` | boolean | Emit the result as JSON. |
+
+- rm is an alias. Only removes OpenCodex-owned remote env entries and restores the saved NO_PROXY receipt.
+
+### `ocx claude remote list`
+
+Usage: `ocx claude remote list [--json]`
+
+List configured SSH remote Claude 1P hosts and their reverse tunnel status.
+
+State-changing: no. JSON mode: `payload`.
+
+| Method | Route |
+|---|---|
+| GET | `/api/claude-remote` |
+
+| Flag | Value | Meaning |
+|---|---|---|
+| `--json` | boolean | Emit the result as JSON. |
+
+- Reads live tunnel supervisor state from the running proxy.
+
+### `ocx claude remote status`
+
+Usage: `ocx claude remote status [<host>] [--probe] [--json]`
+
+Inspect reverse SSH tunnel liveness and optionally probe remote CA and settings drift.
+
+State-changing: no. JSON mode: `payload`.
+
+| Method | Route |
+|---|---|
+| GET | `/api/claude-remote/status` |
+
+| Flag | Value | Meaning |
+|---|---|---|
+| `--probe` | boolean | Run a read-only SSH probe checking remote port forward, CA fingerprint, and settings.json. |
+| `--json` | boolean | Emit the result as JSON. |
+
+- Read-only inspection; never mutates remote files.
 
 ### `ocx claude desktop show`
 
@@ -801,6 +887,42 @@ State-changing: no. JSON mode: `payload`.
 | `--json` | boolean | Emit one validated task result as JSON. |
 
 - May fetch the public update manifest. available:false and nullable reason are valid observations; no installation or trust change is performed.
+
+### `ocx claude-shim install`
+
+Usage: `ocx claude-shim install`
+
+Install the private Claude Code PATH overlay.
+
+State-changing: yes. JSON mode: `none`.
+
+Drives no management route.
+
+- Linux and macOS only. Native Claude and shell startup files are not modified.
+
+### `ocx claude-shim status`
+
+Usage: `ocx claude-shim status`
+
+Inspect Claude Code overlay installation and PATH activation.
+
+State-changing: no. JSON mode: `none`.
+
+Drives no management route.
+
+- Linux and macOS only. Native Claude and shell startup files are not modified.
+
+### `ocx claude-shim uninstall`
+
+Usage: `ocx claude-shim uninstall`
+
+Remove only the managed Claude Code overlay.
+
+State-changing: yes. JSON mode: `none`.
+
+Drives no management route.
+
+- Linux and macOS only. Native Claude and shell startup files are not modified.
 
 ### `ocx codex-shim install`
 

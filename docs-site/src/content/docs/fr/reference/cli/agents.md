@@ -7,7 +7,7 @@ Ces commandes contrôlent la politique et le routage de l'agent, inspectent le p
 
 ## Politique des agents
 
-### `ocx agent <status|injection|effort|subagents|fallback|sidecar> ...`
+### `ocx agent <status|injection|effort|subagents|fallback|roles|sidecar|request-user-input|memory-models|compaction-routing> ...`
 
 Gérez la liste multi-agents sans tête, les plafonds d’effort, l’injection rapide, les paramètres de secours et ceux des services auxiliaires.
 Utilisez `status` pour la stratégie actuelle. Voir [Surfaces de sous-agent](/fr/guides/sub-agent-surface/) pour savoir comment
@@ -71,7 +71,7 @@ gate : il nécessite soit la fonctionnalité native activée avec `ocx v2 mode 
 
 ## Routage combiné
 
-### `ocx combo <list|show|set|remove> ...` · `ocx route combo ...`
+### `ocx combo <list|show|set|remove|test|discover|stats> ...` · `ocx route combo ...`
 
 Gérez les modèles virtuels de basculement combiné et de round robin. `ocx route combo` est l'alias hiérarchique ;
 combo est actuellement la ressource de routage prise en charge. Utilisation des cibles
@@ -90,6 +90,13 @@ Les itinéraires OpenAI qualifiés par le compte restent distincts, tandis que l
 Lisez le contrat de sécurité et de visibilité dans le guide avant d'activer le couple de compatibilité.
 
 Voir [Combos](/fr/guides/combos/) pour le comportement de routage et les conseils de configuration.
+`ocx combo set <id> --decision-trust-model-profiles on|off|-` (JEV uniquement) contrôle la confiance
+accordée aux notes `modelProfile` comme entrées `instructions.model_profiles` pour TypeSafe et
+System One lorsqu’aucun profil intégré n’existe ; les profils intégrés restent prioritaires. Lorsque
+l’option est active, Decisions utilise le profil résolu dans les descriptions de choix et le backend
+modèle l’ajoute aux descriptions d’options. Un fichier `--targets-file` accepte
+aussi `costTier` (`"low"`, `"medium"`, `"high"` ou `null` pour l’effacer). Voir
+[profils de modèle de l’opérateur et niveaux de coût](/fr/guides/combos/#operator-model-profiles-and-cost-tiers-for-jev).
 
 ## Observabilité et débogage
 

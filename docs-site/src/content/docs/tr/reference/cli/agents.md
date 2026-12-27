@@ -8,7 +8,7 @@ inceler ve desteklenen istemcileri opencodex'e bağlar.
 
 ## Ajan politikası
 
-### `ocx agent <status|injection|effort|subagents|fallback|sidecar> ...`
+### `ocx agent <status|injection|effort|subagents|fallback|roles|sidecar|request-user-input|memory-models|compaction-routing> ...`
 
 Başsız (headless) çoklu ajan kadrosunu, çaba sınırlarını, istem enjeksiyonunu,
 geri dönüşü ve sidecar ayarlarını yönetin. Geçerli politika için `status`
@@ -81,7 +81,7 @@ kontrol paneli kapısını karşılamaz.
 
 ## Kombo yönlendirme
 
-### `ocx combo <list|show|set|remove> ...` · `ocx route combo ...`
+### `ocx combo <list|show|set|remove|test|discover|stats> ...` · `ocx route combo ...`
 
 Kombo yük devretme ve round-robin sanal modellerini yönetin. `ocx route combo`
 hiyerarşik takma addır; combo şu anda desteklenen yönlendirme kaynağıdır.
@@ -104,6 +104,13 @@ sözleşmesini okuyun.
 
 Yönlendirme davranışı ve yapılandırma rehberliği için
 [Kombolar](/tr/guides/combos/) sayfasına bakın.
+`ocx combo set <id> --decision-trust-model-profiles on|off|-` (yalnızca JEV), yerleşik profil
+yoksa `modelProfile` notunun TypeSafe ve System One için güvenilir `instructions.model_profiles`
+girdisi olarak kullanılıp kullanılmayacağını denetler; yerleşik profiller yetkili kalır.
+Etkinleştirildiğinde Decisions çözümlenmiş profili seçim açıklamalarında kullanır ve model arka ucu
+seçenek açıklamalarına ekler. `--targets-file` ayrıca
+`costTier` (`"low"`, `"medium"`, `"high"` veya temizlemek için `null`) kabul eder. Bkz.
+[JEV için operatör model profilleri ve maliyet katmanları](/tr/guides/combos/#operator-model-profiles-and-cost-tiers-for-jev).
 
 ## Gözlemlenebilirlik ve hata ayıklama
 

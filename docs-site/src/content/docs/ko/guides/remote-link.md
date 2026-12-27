@@ -47,6 +47,8 @@ Home의 프로바이더를 사용할 컴퓨터에서 다음을 진행합니다.
 
 연결하면 이 컴퓨터의 OpenCodex가 다시 시작됩니다. 이미 실행 중인 Codex 작업은 먼저 끝나고, 다시 시작되는 동안 최대 1분 정도 새 요청이 실패할 수 있습니다. 그 뒤 대시보드가 스스로 새로 고쳐지고 Child 링크를 보여 줍니다. Codex는 이 컴퓨터의 `http://127.0.0.1:<port>/v1`을 그대로 사용하며 토큰이나 환경 변수를 설정할 필요가 없습니다. 로컬 OpenCodex가 각 요청을 Home으로 전달하고, Home은 자신의 프로바이더와 계정으로 응답합니다.
 
+CLI에서 재시작에 실패해 기존 리스너도 복구할 수 없으면 OpenCodex가 복구 실패를 보고합니다. Child에서 `ocx start`를 실행하고 `~/.opencodex/restart-handoff.log`를 확인하세요. 대시보드에서 연결을 해제할 때 잠금이 사용 중이면 최대 30초 동안 재시도합니다. 기한까지 잠금이 풀리지 않으면 독립 실행 프로세스가 시작되지 않습니다. `ocx status`로 상태를 확인한 뒤 OpenCodex를 재시작하세요.
+
 Child에서 `ocx stop`을 실행하면 프로세스나 서비스를 종료하기 전에 Link가 만든 Pi·OpenCode 등의 파일 통합을 정리합니다. 연결 전부터 쓰던 독립형 통합과 사용자가 수정한 내용은 보존합니다. 파일이 충돌하거나 소유권을 확인할 수 없으면 종료를 거부하고, 동기화를 멈춘 채 로컬 포트를 유지합니다. 표시된 설정이나 소유권 기록을 복구한 뒤 `ocx stop`을 다시 실행하세요. 종료가 거부된 뒤 Home 연결도 끊으려면 `ocx disconnect --recover-config --yes`를 실행할 수 있습니다. 설정 복구가 완전히 끝나면 남아 있던 Child가 독립형 OpenCodex로 다시 시작합니다. 종료나 복구가 아직 진행 중이면 재시작을 계속 거부합니다. 실행 중인 Child가 안전한 종료 지원을 증명하지 못하는 구버전이라면, 해당 서비스를 관리하는 프로그램을 통해 업데이트하고 다시 시작한 뒤 재시도하세요. Home 연결 정보는 남으며, 연결 자체를 지우려면 `ocx disconnect`를 사용합니다. 다시 사용하려면 Child를 시작한 뒤 Home에 연결할 수 있는 상태에서 `ocx sync --restart-codex`를 실행하세요. 시작만으로는 통합 설정을 다시 적용하지 않습니다. 종료 신호를 처리하면서 파일 정리 이후 Codex 기본 설정이나 Grok 복원이 거부된 경우에도 Child는 동기화를 멈추고 로컬 포트를 유지합니다. 표시된 기록을 복구한 뒤 `ocx stop`을 다시 실행하세요. 이 Child의 종료를 실제로 맡은 상위 프로세스를 확인한 경우에만 Codex 기본 설정과 Grok 복원을 넘깁니다. 종료 기록만으로 파일 정리나 동기화 차단을 생략하지 않으며, 오래되거나 읽을 수 없는 기록만 남아 있으면 포트와 복구 기록을 유지합니다. 명시적인 중단 명령도 이전 복구 기록 때문에 기본 설정을 복원할 수 없는 경우에는 프로세스를 종료하기 전에 거부합니다. 명시적인 `ocx stop`은 Child가 종료된 뒤 기본 설정 복원을 시도하므로, 이 단계에서 복원이 거부되면 포트는 이미 닫힌 상태이고 미완료 복원과 남은 복구 기록을 알려 줍니다.
 
 **Child**에 이 컴퓨터를 먼저 페어링하라는 안내가 나오면, 이 컴퓨터에 설정된 IP 주소 형식의 HTTP 루프백 대시보드(예: `http://127.0.0.1:<configured-port>`)를 여세요. 로컬 페어링 양식은 페어링이 필요하고 대시보드와 API가 같은 루프백 출처를 사용할 때만 표시됩니다. 양식의 `ocx gui pair --origin "http://127.0.0.1:<configured-port>"` 명령을 복사해 이 컴퓨터의 터미널에서 실행한 뒤, 일회용 코드를 양식에 붙여 넣으세요. 양식에 표시된 정확한 출처를 사용해야 하며, 프로바이더 API 키나 관리자 토큰은 페어링 코드가 아닙니다. 페어링 누락과 설정된 포트의 불일치는 서로 다른 사유입니다.
@@ -55,8 +57,16 @@ Child에서 `ocx stop`을 실행하면 프로세스나 서비스를 종료하기
 
 ## 링크 상태
 
+전체 OpenCodex가 설치된 Child를 추가하다 연결 오류가 발생하면 두 기기에서 다음을 확인하세요.
+
+1. 실패 응답에 표시된 연결 ID를 확인하세요. Home에서 `ocx link operations --json`을 실행하고 `reserved.linkId`가 그 ID와 정확히 일치하는 기록만 사용하세요. 오류 창을 이미 닫았다면 해당 Child에서 `ocx connect status --json`으로 현재 연결 ID를 확인해 Home 기록과 대조하세요. 그 연결이 실패한 시도의 것이라고 별도로 확인할 수 있을 때만 진행하세요. 기기 별칭이나 오류 코드는 여러 시도에서 같을 수 있습니다. 일치하는 기록이 저장되지 않았어도 원래 오류 응답의 ID로 다음 단계의 Child 확인을 진행할 수 있습니다.
+2. Child에서 `ocx connect status --json`을 실행하세요. 현재 연결 ID가 실패한 시도의 ID와 일치할 때만 `ocx disconnect --expect-link <link-id>`를 실행하고, 연결이 해제되면 `ocx restart`를 실행하세요. 다른 ID의 연결은 유지하세요.
+3. Home 정리도 실패했다면 Home에서 `ocx link status --json`을 확인하고, ID가 일치하는 연결이 남아 있을 때 제거하세요. 남은 키는 Home의 인증된 [관리 API](/ko/reference/management-api/)에서 ID로 확인할 수 있습니다. `GET /api/keys` 결과에 복구 기록의 `reserved.apiKeyId`와 일치하는 ID가 있으면 `DELETE /api/keys`에 JSON 본문 `{"id":"<reserved.apiKeyId>"}`를 보내세요. 꺾쇠 부분을 실제 ID로 바꿉니다. 이름은 중복될 수 있으므로 ID를 확인할 수 없는 키는 유지하세요.
+4. 두 기기에서 정리를 확인한 뒤 Home에서 `ocx link operations resolve --operation-id <operation-id> --yes`로 해당 기록을 정리하세요. 저장된 기록이 없으면 이 단계는 건너뛰세요.
+
 - **Connected**는 SSH 터널이 준비되어 Child가 Home 링크를 사용할 수 있다는 뜻입니다.
 - **Reconnecting**은 터널을 다시 연결하는 중이라는 뜻입니다. 재시도 중에는 요청이 일시적으로 `Retry-After`와 함께 `503`을 반환할 수 있습니다. 자기 대시보드에서 연결한 Child에서는 요청이 먼저 터널이 돌아오기를 최대 15초 기다립니다.
+  Home으로 전달하기 전에 연결이 끊기면 요청을 다시 보낼 수 있습니다. 전달이 시작된 뒤에는 Home이 이미 실행했을 수 있습니다. 이때 헤더 전에는 기본적으로 HTTP 429로 재전송 거부를 알리고, 응답을 보내던 중이라면 스트림이 끊길 수 있습니다. 다시 보내기 전에 기존 작업의 결과를 확인하세요.
 - **Failed**는 조치가 필요하다는 뜻입니다. SSH 인증, 확인한 호스트 키, 포워딩 또는 타임아웃 사유를 확인하세요. SSH 터널을 띄운 쪽이 절전, 장애, 재시작 뒤에도 스스로 다시 시도합니다. Home이 추가한 Child라면 Home이, 자기 대시보드에서 연결한 Child라면 Child가 시도합니다. 타임아웃이나 포워딩 오류 뒤에는 1분 뒤에 다시 시도하고, 다시 실패할 때마다 간격을 두 배로 늘려 최대 5분마다 시도합니다. 인증 오류 뒤에는 5분마다 시도합니다. 호스트 키가 바뀐 경우에는 다시 시도하지 않습니다. 바로 다시 연결하려면 Home 대시보드에서 **Retry**를 누르거나 Home에서 `ocx link reconnect --link-id <id>`를 실행하세요. OpenCodex를 재시작하지 않고 그 링크의 터널만 다시 띄웁니다.
 
 링크가 실패해도 로컬 프로바이더로 조용히 전환하지 않습니다.
@@ -71,7 +81,7 @@ Home에서 Child의 연결 해제 명령을 실행할 수 없으면 **Remove her
 ocx disconnect   # 경량 모듈 Child인 경우 ~/.cache/opencodex/bin/ocx-child detach
 ```
 
-자식 연결을 끊으려면 자식에서 `ocx disconnect`를 실행합니다. 이 명령은 클라이언트 터널을 끊고 SSH를 통해 홈에서 링크를 폐기합니다. 홈에서 폐기하지 못하면 다음 문구를 출력합니다: `Home revoke failed; run ocx link revoke --link-id <linkId> on the home.`
+자식 연결을 끊으려면 자식에서 `ocx disconnect`를 실행합니다. 이 명령은 클라이언트 터널을 끊고 SSH를 통해 홈에서 링크를 폐기합니다. 홈에서 폐기하지 못하면 다음 문구를 출력합니다: `Home revoke failed; run ocx link revoke --link-id <linkId> on the home.` 이 폐기에는 자식의 `client-link.json`이 필요합니다. 이 파일이 없거나 다른 링크를 가리키면 폐기가 실행되지 않고 그에 대한 메시지도 출력되지 않으므로, 다시 연결하기 전에 홈에서 `ocx link revoke --link-id <linkId>`를 실행하십시오.
 
 ## 기기별 Route to
 
@@ -186,7 +196,7 @@ Home이 그 Child를 직접 업데이트할 수 없으면 행에 대신 무엇�
 | `updates` | `auto-when-idle` | `off`, `notify`, `auto-when-idle` |
 | `idleAfterMs` | `600000` (10분) | 1~60분 |
 
-`updates`의 기본값은 유휴 Child를 자동으로 Home 버전에 맞추는 것입니다. 자동 업데이트는 이번 릴리스에서는 아직 동작하지 않습니다. 설정은 지금부터 저장되므로 `ocx link policy --updates notify` 또는 `--updates off`로 꺼 두면 자동 업데이트가 도입될 때도 그 선택이 유지됩니다. `idleAfterMs`는 중계된 모델 요청이 없는 시간이 얼마나 지나야 Child를 유휴로 볼지를 정하며, `ocx link status`의 `activity.idle`도 이 값으로 결정됩니다.
+`updates`의 기본값은 유휴 Child를 자동으로 Home 버전에 맞추는 것입니다. Windows Child는 자동으로 업데이트되지 않습니다. 저장된 `auto-when-idle`은 수동으로 처리되며, `ocx link status --json`의 해당 행에 `update.mode: "manual"`로 표시됩니다. Home이 플랫폼을 알지 못하는 동안에는 이 필드가 표시되지 않습니다. 예를 들어 Child가 시작한 링크가 그렇습니다. 자동 업데이트는 이번 릴리스에서는 아직 동작하지 않습니다. 설정은 지금부터 저장되므로 `ocx link policy --updates notify` 또는 `--updates off`로 꺼 두면 자동 업데이트가 도입될 때도 그 선택이 유지됩니다. `idleAfterMs`는 중계된 모델 요청이 없는 시간이 얼마나 지나야 Child를 유휴로 볼지를 정하며, `ocx link status`의 `activity.idle`도 이 값으로 결정됩니다.
 
 ```text
 ocx link policy                                    # 정책 읽기

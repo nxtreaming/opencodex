@@ -1,8 +1,9 @@
+import type { RequestTaskRecovery } from "./agent-task-recovery";
 import type { ClientFacingModelLabel } from "../../lib/error-destination";
 import type { HostedAdvisorSelection } from "../../claude/inbound-content-options";
 import type { CodexAccountModelRefusal } from "../../combos/failover";
 import type { NativeResponseControl } from "./native-response-control";
-import type { AdapterEvent, OcxUsage, OcxProviderContinuationState, OcxConfig, OcxProviderConfig, OcxVisionSidecarConfig } from "../../types";
+import type { AdapterEvent, OcxUsage, OcxProviderContinuationState, OcxComboSpeedTier, OcxConfig, OcxProviderConfig, OcxVisionSidecarConfig } from "../../types";
 import type { RouteResult } from "../../router";
 import type { SingleUseDispatchPermit } from "../../lib/request-execution-budget";
 import type { CodexAuthPolicyConfig, CodexAuthContext } from "../../codex/auth-context";
@@ -27,7 +28,7 @@ import type { UpstreamHostAdmissionLease } from "../../codex/upstream-host-healt
 import type { AccountLease } from "../../oauth/kiro-account-load";
 import type { PolicyRequestScope } from "./policy-request-scope";
 import type { SpendAdmissionPolicy } from "../../lib/spend-reservation-ledger";
-import type { OcxParsedRequest } from "../../types";
+import type { OcxParsedRequest, OcxRequestOptions } from "../../types";
 import type { PolicyRequestEvidence } from "../../routing/evaluator";
 import type { ConnectionReplayScope } from "../../responses/state/connection-scope";
 
@@ -51,6 +52,8 @@ export interface ConsumedComboFailure {
   providerModerationRefusal?: boolean;
   /** Complete bounded-envelope provider-413 intake verdict captured before display truncation. */
   providerIntakeRefusal?: boolean;
+  /** Complete bounded-envelope OpenRouter request-budget verdict captured before display truncation. */
+  openRouterWeightExceedsBudget?: boolean;
   /** Structured upstream `error.code` when present in the failure body. */
   upstreamCode?: string;
   /**
@@ -63,6 +66,12 @@ export interface ConsumedComboFailure {
   upstreamRootCode?: string;
   /** Sanitized structured `error.message`; compared only against proxy-owned constants, never emitted. */
   upstreamMessage?: string;
+  /**
+   * Complete canonical message for budget classification. `null` means the body parsed as
+   * JSON and carried no recognized message, so unrelated serialized fields are not evidence.
+   * Absent means no authoritative reading was captured.
+   */
+  upstreamCompleteMessage?: string | null;
   /** Complete structured provider type, retained for conservative recovery classification. */
   upstreamType?: string;
   /** Valid numeric/date value used only for cooldown calculation. */
@@ -79,6 +88,8 @@ export interface ConsumedComboFailure {
   nonReplayable?: boolean;
   /** The failed attempt was an adapter-normalized plan refusal; only this grants its combo hop. */
   verifiedPlanRefusal?: boolean;
+  /** The failed attempt is the undeclared-tool guard's own refusal; only this grants its combo hop (#9163). */
+  undeclaredToolCallRefusal?: boolean;
 }
 
 
@@ -139,6 +150,8 @@ export interface HandleResponsesOptions {
   policyFallbackCandidate?: { provider: string; model: string };
   /** Internal routed-compaction recovery: one logical request, one emergency target. */
   compactionRecoveryAttempted?: boolean;
+  /** Provider admitted by the recovery parent for its single child. */
+  compactionRecoveryTargetProvider?: string;
   compactionRecoveryPermit?: SingleUseDispatchPermit;
   compactionRecoveryKind?: "compaction-v1" | "compaction-v2";
   onCompactionRecoveryRoute?: (route: RouteResult) => void;
@@ -175,6 +188,13 @@ export interface HandleResponsesOptions {
    * holder with no principal preserves keyless replay; never populate it from client data.
    */
   replayPrincipal?: Readonly<{ clientPrincipalId: string | undefined }>;
+  /** Internal namespace minted once for a local Responses socket with an explicit handshake thread. */
+  acpResumeConnection?: Readonly<{
+    id: string; thread: string; lifetime: AbortController;
+    owner: { principal: string; loopbackScope?: never } | { principal?: never; loopbackScope: ConnectionReplayScope };
+  }>;
+  /** Local shadow history scope captured before WS or combo headers change. Grants no replay or data-plane authority. */
+  shadowFollowLocalScope?: string;
   /**
    * Internal connection-owned replay scope minted by the /v1/responses WebSocket upgrade for an
    * unidentified loopback caller (src/responses/state/connection-scope.ts). Memory-only, bound to
@@ -218,6 +238,11 @@ export interface HandleResponsesOptions {
    */
   promptCacheKeyIsSharedCohort?: boolean;
   /**
+   * Synthetic `session_id` promoted from a body `prompt_cache_key` by the outer Responses ingress
+   * (#9137), forwarded to combo children so they retain its non-conversation provenance.
+   */
+  promotedPromptCacheSessionId?: string;
+  /**
    * Wire protocol the ORIGINAL client spoke. The Chat and Anthropic surfaces translate
    * their body into a Responses shape and replay through this function, so without an
    * explicit value the replay would look like a native Responses request and an
@@ -225,6 +250,19 @@ export interface HandleResponsesOptions {
    * it. Omitted means a genuine Responses inbound.
    */
   inboundWire?: InboundWire;
+  /**
+   * The original client's User-Agent, which a translating ingress does not forward. Read only by
+   * the forced `tool_choice` compatibility rule (src/protocols/forced-tool-choice.ts).
+   */
+  clientUserAgent?: string | null;
+  /** The original Messages body forces a tool the client runs; read by the same rule. */
+  messagesForcesClientTool?: boolean;
+  /**
+   * A Messages `output_config.format` json_schema the shared translator dropped as
+   * unrepresentable. Process-local; the Claude CLI adapter refuses it before spawn while other
+   * destinations retain the translator's existing drop behavior.
+   */
+  droppedMessagesJsonSchemaFormat?: OcxRequestOptions["textFormat"];
   /**
    * Set by a translating ingress (Chat / Anthropic) when the client sent an explicit empty
    * tool catalog. Those wires may defer tool delivery, so their translated body carries no
@@ -247,6 +285,8 @@ export interface HandleResponsesOptions {
   /** Metadata-qualified Messages discovery evidence, never caller JSON or a preselected destination. */
   anthropicToolLoadingSource?: Readonly<Record<string, unknown>>;
   /** Droid's per-request effort default; each concrete combo or policy target applies it only if its ladder allows it. */
+  /** Internal-only derived session identity for adaptive advisor ledger scoping; never sent upstream. */
+  advisorSessionIdentity?: string;
   droidDefaultEffort?: string;
   /** The Chat or Messages source a combo child may send natively; set only by that ingress. */
   protocolSource?: import("./core-combo-native").ComboProtocolSource;
@@ -280,6 +320,12 @@ export interface HandleResponsesOptions {
   callerDirectAuth?: CallerDirectAuth | null;
   /** Internal recursion guard; callers outside this module must not set it. */
   comboAttempt?: boolean;
+  /** Immutable Codex account binding the Combo selected for this bridged child. */
+  comboExpectedCodexAccount?: { namespace: string; accountId: string };
+  /** Explicit speeds the selected Combo target permits for this concrete attempt. */
+  comboSpeedTiers?: readonly OcxComboSpeedTier[];
+  /** This child belongs to a JEV Combo with `jevQuotaPacing`: choose its speed automatically. */
+  jevQuotaPacing?: boolean;
   /**
    * Filled by a Combo bridge child with the route it settled on and that route's identity, so the Combo loop
    * checks paid consent and a pinned continuation's route against the destination the child sends to.
@@ -374,6 +420,8 @@ export interface HandleResponsesOptions {
   responsesInstructionImage?: boolean;
   /** File-backed Responses image retained before parsing and replay. */
   responsesFileImage?: boolean;
+  /** Set only by the policy fallback: the request's own encrypted-task recovery, opened on first use. */
+  requestTaskRecovery?: () => RequestTaskRecovery | undefined;
   /** Set only by the Chat or Messages ingress on an eligible Antigravity route; see {@link DirectRequestOption}. */
   directRequest?: DirectRequestOption;
 }

@@ -245,7 +245,7 @@ function instrumentRecoveryLauncher(source: string, directory: string, serviceHo
   const boot = 'const probe = bootRestoreProbe(resolve(here, ".."));';
   replaceOnce(boot, `fixtureStatus("boot-restore-enter");\n    ${boot}\n    fixtureStatus("boot-restore-result", { action: probe.action });`);
   replaceOnce('} catch { /* the probe must never block launch */ }', '} catch (error) { fixtureStatus("boot-restore-error", recoveryErrorFields(error)); /* the probe must never block launch */ }');
-  const runtime = 'const bunRuntime = resolveBun({ allowInstall: !passiveSync && !orchestratedUpdate && !passiveCapabilities && !codexCliUpdateInspection, allowMissing: orchestratedUpdate || passiveSync });';
+  const runtime = 'const bunRuntime = resolveBun({ allowInstall: !passiveSync && !orchestratedUpdate && !passiveDiscovery && !codexCliUpdateInspection, allowMissing: orchestratedUpdate || passiveSync });';
   replaceOnce(runtime, `fixtureStatus("runtime-resolution-enter");\n${runtime}\nfixtureStatus("runtime-resolved", { source: bunRuntime.source });`);
   const install = 'const r = probeSpawnSync(process.execPath, [installJs], { stdio: "inherit" });';
   replaceOnce(install, `fixtureStatus("runtime-install-enter");\n    ${install}\n    fixtureStatus("runtime-install-result", { exitCode: r.status, signal: r.signal, ...recoveryErrorFields(r.error) });`);
@@ -348,7 +348,7 @@ describe("bounded recovery diagnostics", () => {
       'import { probeSpawn, probeSpawnSync } from "../src/update/mutation-guard.mjs";',
       'const probe = bootRestoreProbe(resolve(here, ".."));',
       '} catch { /* the probe must never block launch */ }',
-      'const bunRuntime = resolveBun({ allowInstall: !passiveSync && !orchestratedUpdate && !passiveCapabilities && !codexCliUpdateInspection, allowMissing: orchestratedUpdate || passiveSync });',
+      'const bunRuntime = resolveBun({ allowInstall: !passiveSync && !orchestratedUpdate && !passiveDiscovery && !codexCliUpdateInspection, allowMissing: orchestratedUpdate || passiveSync });',
       'const r = probeSpawnSync(process.execPath, [installJs], { stdio: "inherit" });',
       'const child = probeSpawn(bun,', 'child.on("exit", (code, signal) => {',
       'child.on("error", err => {', 'forwarding.attach(child);',
@@ -436,7 +436,7 @@ function resolveBun() {
   return { source: "bundled", path: "fixture-bun" };
 }
 const passiveSync = false;
-const bunRuntime = resolveBun({ allowInstall: !passiveSync && !orchestratedUpdate && !passiveCapabilities && !codexCliUpdateInspection, allowMissing: orchestratedUpdate || passiveSync });
+const bunRuntime = resolveBun({ allowInstall: !passiveSync && !orchestratedUpdate && !passiveDiscovery && !codexCliUpdateInspection, allowMissing: orchestratedUpdate || passiveSync });
 const bun = bunRuntime.path;
 const forwarding = { attach() {}, clear() { events.push("clear"); } };
 const child = probeSpawn(bun, ["fixture-cli", "start"], childOptions);
@@ -470,7 +470,7 @@ return child;`;
       process: { argv: ["node", "fixture", "start"], pid: 123, execPath: "node", on: () => {},
         exit: (code: number) => events.push(code), kill: (pid: number, signal: string) => events.push([pid, signal]) },
       bootRestoreProbe: () => ({ action: "none" }), resolve: () => "/fixture", here: "/fixture",
-      installJs: "fixture-install", orchestratedUpdate: false, passiveCapabilities: false,
+      installJs: "fixture-install", orchestratedUpdate: false, passiveDiscovery: false,
       codexCliUpdateInspection: false, childOptions, events,
     };
     const execute = new Function("io", `const { ${Object.keys(io).join(", ")} } = io;\n${source}`);
@@ -537,7 +537,7 @@ describe("update stops the running proxy before replacing files", () => {
   });
 
   test("bun/source update path gates on the pid file and spawns 'stop' before the package manager", () => {
-    expect(updateSource).toContain('guardedSpawnSync(homePolicy.authorizeMutation, serviceWasInstalled ? "service" : "runtime", process.execPath, selfLaunchArgv(["stop"])');
+    expect(updateSource).toContain('process.execPath, [...selfLaunchArgv(["stop"]), "--json"],');
     const stopAt = updateSource.indexOf('selfLaunchArgv(["stop"])');
     const updateAt = updateSource.indexOf('guardedSpawnSync(homePolicy.authorizeMutation, "package", target.bin, target.args', stopAt);
     expect(stopAt).toBeGreaterThan(-1);
@@ -546,6 +546,12 @@ describe("update stops the running proxy before replacing files", () => {
     // The four signals are now inside a runtime-ownership veto: a desktop-owned runtime is
     // not stopped at all. Every original reason to stop still reaches the gate unchanged.
     expect(updateSource).toContain("if (!homePolicy.packageOnly && runtimePlan.mayStopRuntime && (serviceWasInstalled || readPid() || readRuntimePort() || pendingTeardownOutstanding()))");
+  });
+
+  test("bun/source update path marks its Windows stop child as the pre-update stop (#9270)", () => {
+    const stopAt = updateSource.indexOf('selfLaunchArgv(["stop"])');
+    const spawn = updateSource.slice(stopAt, updateSource.indexOf("});", stopAt));
+    expect(spawn).toContain('env: process.platform === "win32" ? mutation.controlEnvironment({ ...process.env, OCX_WINDOWS_UPDATE_STOP: "1" }) : mutation.controlEnvironment(),');
   });
 
   test("integrity pre-flight runs BEFORE the stop so anomalous metadata never unloads the proxy", () => {
@@ -585,8 +591,8 @@ describe("update stops the running proxy before replacing files", () => {
   });
 
   test("npm launcher update path stops via its own launcher path before npm install", () => {
-    expect(launcherSource).toContain('guardedSpawnSync(homePolicy.authorizeMutation, serviceWasInstalled ? "service" : "runtime", process.execPath, [launcher, "stop"]');
-    const stopAt = launcherSource.indexOf('[launcher, "stop"]');
+    expect(launcherSource).toContain('const stopArgs = [launcher, "stop"];\n      stopArgs.push("--json");');
+    const stopAt = launcherSource.indexOf('guardedSpawnSync(homePolicy.authorizeMutation, serviceWasInstalled ? "service" : "runtime", process.execPath, stopArgs');
     // #1942: the destructive step is now the transactional staged update, not a direct
     // global npm install. The stop must still precede it.
     const installAt = launcherSource.indexOf("transactionalNpmUpdate({");
@@ -850,9 +856,10 @@ esac
     expect(stopAt).toBeGreaterThan(lockedPlanAt);
     expect(replacementAt).toBeGreaterThan(stopAt);
     expect(releaseAt).toBeGreaterThan(replacementAt);
-    const stopEnvAt = launcherSource.indexOf("env: mutationChildEnvironment()", stopAt);
+    const stopEnvAt = launcherSource.indexOf("const stopEnv = mutationChildEnvironment()", stopAt);
     expect(stopEnvAt).toBeGreaterThan(stopAt);
     expect(stopEnvAt).toBeLessThan(replacementAt);
+    expect(launcherSource.slice(stopEnvAt, replacementAt)).toContain("env: stopEnv");
     expect(launcherSource.slice(lockedPlanAt, stopAt)).toContain("!runtimePlan.mayStopRuntime");
     const packageReplacement = launcherSource.slice(stopAt, launcherSource.indexOf("const postInstallPlan", stopAt));
     expect(packageReplacement.match(/unprivilegedOwnershipMutationEnvironment/g)).toHaveLength(5); // Windows npm, both POSIX npm paths, both pnpm paths.

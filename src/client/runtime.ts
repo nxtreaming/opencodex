@@ -7,7 +7,8 @@ import { siblingRuntimeField, withSiblingMarker } from "../codex/sibling-start";
 import { issueSiblingHandoff } from "../codex/sibling-handoff";
 import { loadConfig, withConfigMutationLockSync } from "../config";
 import { readRuntimePort, removePid, removeRuntimePort, writePid, writeRuntimePort, type ClientStopOwner, type RuntimePortState } from "../config/process-state";
-import { currentServingCommand } from "../config/serving-runtimes";
+import { currentServingCommand, recordServingRuntime } from "../config/serving-runtimes";
+import { packageVersion } from "../lib/package-version";
 import { installCrashGuards } from "../lib/crash-guard";
 import { observeLocalCredentials } from "../local-credentials/runtime-observation";
 import { verifiedHomeConnection } from "./link-connection";
@@ -15,6 +16,7 @@ import { createLocalAttestationSecret } from "../lib/local-management-attestatio
 import { loadServiceTokenFromFile, serviceApiTokenFingerprint } from "../lib/service-secrets";
 import { handledSignalExitCode } from "../lib/handled-signal-exit";
 import {
+  CLIENT_RESTART_REBIND_WAIT_MS,
   DESKTOP_RESTART_EXIT_CODE,
   DESKTOP_SUPERVISED_ENV,
   DESKTOP_SUPERVISED_PORT_WAIT_MS,
@@ -23,6 +25,9 @@ import {
 import { findAvailablePort, isAddrInUse, PortUnavailableError, waitForPortAvailable } from "../server/ports";
 import type { ReplacementStartRequest } from "../server/restart-replacement";
 import type { OcxClientConnectionConfig } from "../types";
+import { resolveInboundBodyLimitBytes } from "../server/request-decompress";
+import { requestPolicyView } from "../server/auth-cors";
+import { createLinkedChildClaudeInterceptLifecycle, type LinkedChildClaudeInterceptLifecycle } from "./claude-intercept-child";
 import { createLinkKeySource } from "./link-ingress";
 import { HOME_INITIATED_LINK_TUNNEL } from "./link-relay";
 import { clientInitiatedLinkReadiness, createHomeInitiatedLinkReadiness } from "./link-readiness";
@@ -36,7 +41,7 @@ import { withClientLifecycleSync } from "./lifecycle-lock";
 import { clientConnectionEnded, clientRestartRollbackAction, clientRestartSupervisor, createClientRestartController, LEGACY_FLAG_RESTART_OWNER, restartOwnerEvidence, type ClientRestartController, type RecordedRestartOwner, type RestartOwner } from "./runtime-restart";
 import { createLinkParityReporter, type LinkParityReporter } from "./link-parity-reporter";
 import { restoreLinkClientRoutingBeforeExit } from "./stop-routing";
-import { observeClientStopOwner } from "./stop-teardown-owner";
+import { observeClientStopOwner, readClientStopProcessStart } from "./stop-teardown-owner";
 import { SUPERVISOR_MARKER_ENVS } from "../lib/supervisor-markers";
 import { isPublishedRuntimeStopping, markClientRuntimeStopping, markClientRuntimeStoppingWithRetry } from "./sync-runtime";
 import { startRouteIntentTick, type RouteIntentTick } from "../integrations/route-intent-tick";
@@ -50,6 +55,7 @@ let activeSupervisor: ClientLinkSupervisor | null = null;
 let activeReporter: LinkParityReporter | null = null;
 let activeRouteWatch: RouteIntentRuntimeWatch | null = null;
 let activeRouteSync: RouteIntentTick | null = null;
+let activeClaudeIntercept: LinkedChildClaudeInterceptLifecycle | null = null;
 let activeHubRelayRefresh: { stop(): void } | null = null;
 // The local-credential observer lives exactly while this process serves (status attestation).
 // Every path that stops serving stops it, including a recycle back to standalone.
@@ -61,7 +67,7 @@ let clientStopping = false;
 let explicitClientStopRequested: boolean | undefined;
 let explicitClientStopOwner: ClientStopOwner | undefined;
 let standaloneRecycleAllowed = () => !clientStopping;
-let activeLinkForRecycle: OcxClientConnectionConfig | undefined;
+let activeLinkForRecycle: { connection: OcxClientConnectionConfig; isServingGeneration: () => boolean } | undefined;
 
 /**
  * When this runtime's process started (OCX-6, P5): what `/healthz` reports as `startedAt` and the
@@ -126,10 +132,21 @@ export function clientRuntimeRecord(
 ): RuntimePortState {
   let command: string[] | undefined;
   try { command = currentServingCommand(); } catch { /* no reliable relaunch identity; update admission fails closed */ }
-  return { pid, port, hostname: "127.0.0.1", attestationSecret, ...(command ? { command } : {}), ...siblingRuntimeField(),
+  // Only this process can vouch for its own creation identity; a record for any other pid carries none.
+  const startTime = pid === process.pid ? readClientStopProcessStart(pid) : undefined;
+  return { pid, port, hostname: "127.0.0.1", attestationSecret, ...(startTime ? { startTime } : {}), ...(command ? { command } : {}), ...siblingRuntimeField(),
     ...(clientStopping ? { clientStopping: true as const } : {}),
     ...(explicitClientStopRequested !== undefined ? { clientStopRequested: explicitClientStopRequested } : {}),
     ...(explicitClientStopOwner ? { clientStopOwner: explicitClientStopOwner } : {}), ...(owner ? { restartOwner: owner } : {}) };
+}
+
+/** Publish census metadata only while this exact generation still owns the runtime record. */
+function recordClientServingRuntime(record: RuntimePortState, servingGeneration: string): void {
+  if (!record.command) return;
+  recordServingRuntime({ command: record.command, version: packageVersion(), servedAt: new Date().toISOString(), readsCompressedUsage: true }, undefined, () => {
+    const current = readRuntimePort(process.pid);
+    return !!current && !!record.attestationSecret && current.attestationSecret === record.attestationSecret && current.servingGeneration === servingGeneration;
+  });
 }
 
 /** Evaluated once: the launch environment and parent of this process do not change. */
@@ -170,12 +187,22 @@ export function standaloneRecycleEnv(
 }
 
 export function scheduleStandaloneRecycle(disconnectedTokenFingerprint: string): void {
-  if (recycleScheduled || !standaloneRecycleAllowed()) return;
+  const listener = activeServer;
+  const served = activeLinkForRecycle;
+  if (recycleScheduled || recycleFlight) return;
+  if (served) {
+    if (!listener || served.connection.tokenFingerprint !== disconnectedTokenFingerprint || !served.isServingGeneration()) return;
+  } else if (!standaloneRecycleAllowed()) return;
   recycleScheduled = true;
+  const current = () => recycleScheduled && activeServer === listener && activeLinkForRecycle === served
+    && (!served || served.isServingGeneration());
   recycleTimer = setTimeout(() => {
     recycleTimer = undefined;
-    if (!standaloneRecycleAllowed()) { recycleScheduled = false; return; }
-    recycleFlight = recycleStandalone(disconnectedTokenFingerprint).finally(() => { recycleFlight = null; });
+    if (!current() || (!served && !standaloneRecycleAllowed())) { recycleScheduled = false; return; }
+    recycleFlight = recycleStandalone(disconnectedTokenFingerprint, {}, current).finally(() => {
+      recycleScheduled = false;
+      recycleFlight = null;
+    });
     void recycleFlight.catch(error => { if (!clientStopping) throw error; });
   }, 50);
   if (typeof recycleTimer === "object" && "unref" in recycleTimer) recycleTimer.unref();
@@ -198,6 +225,7 @@ function errorCode(error: unknown): string {
 export async function recycleStandalone(
   disconnectedTokenFingerprint: string,
   io: StandaloneRecycleIo = {},
+  scheduledCurrent?: () => boolean,
 ): Promise<void> {
   // The configured port when the listener never recorded one: the recycle still owes a proxy.
   const port = activePort ?? (io.configuredPort ?? configuredTcpPort)();
@@ -215,6 +243,12 @@ export async function recycleStandalone(
     activeRouteWatch?.stop(); activeRouteWatch = null;
     activeRouteSync?.stop(); activeRouteSync = null;
     try {
+      await activeClaudeIntercept?.stop();
+    } catch (error) {
+      console.warn(`[client] claude intercept stop failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    activeClaudeIntercept = null;
+    try {
       await activeSupervisor?.stop();
     } catch (error) {
       console.warn(`[client] link supervisor stop failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -229,10 +263,8 @@ export async function recycleStandalone(
     await flushLinkDiagnostics();
   };
   if (activeLinkForRecycle) {
-    if (!(await runClientRecycleWithAdmission(activeLinkForRecycle, standaloneRecycleAllowed, teardown))) {
-      recycleScheduled = false;
-      return;
-    }
+    const scheduled = scheduledCurrent ? { current: scheduledCurrent } : undefined;
+    if (!(await runClientRecycleWithAdmission(activeLinkForRecycle.connection, standaloneRecycleAllowed, teardown, scheduled))) return;
   } else await teardown();
   // Recycling back to standalone after `ocx disconnect` must actually bring a standalone
   // proxy back, under every launch shape.
@@ -441,9 +473,16 @@ export async function startClientRuntime(
       servingGeneration = randomUUID();
       writeRuntimePort({ ...clientRuntimeRecord(process.pid, boundPort, attestationSecret), servingGeneration,
         clientLinkOwner });
+      const record = readRuntimePort(process.pid);
+      if (record?.attestationSecret === attestationSecret && record.servingGeneration === servingGeneration) {
+        recordClientServingRuntime(record, servingGeneration);
+      }
     };
     const activate = (): void => {
-      activeLinkForRecycle = linkMode ? state.value : undefined;
+      activeLinkForRecycle = linkMode ? {
+        connection: state.value,
+        isServingGeneration: () => !shuttingDown && readRuntimePort(process.pid)?.servingGeneration === servingGeneration,
+      } : undefined;
       activeServer = server;
       activePort = boundPort;
       servedPort = boundPort;
@@ -463,6 +502,29 @@ export async function startClientRuntime(
         });
         activeRouteSync = scheduler;
         activeRouteWatch = startRouteIntentWatch(state.value, linkKey, { requestSync: () => scheduler.requestSync() });
+        const linkTunnel = supervisor ?? (homeInitiated ? HOME_INITIATED_LINK_TUNNEL : undefined);
+        if (linkTunnel) {
+          const childIntercept = createLinkedChildClaudeInterceptLifecycle();
+          activeClaudeIntercept = childIntercept;
+          childIntercept.start({
+            config,
+            publicPort: boundPort,
+            requestedPort: preferred,
+            maxRequestBodySize: resolveInboundBodyLimitBytes(config.maxInboundBodyBytes),
+            linkIngress: {
+              tunnelPort: state.value.link.tunnelPort,
+              linkId: state.value.link.linkId,
+              apiKeyId: state.value.apiKeyId,
+              policy: requestPolicyView(config, "127.0.0.1"),
+              linkKey,
+              relay: {
+                diagnostic: recordLinkDiagnostic,
+                bodyLimitBytes: resolveInboundBodyLimitBytes(config.maxInboundBodyBytes),
+                tunnel: linkTunnel,
+              },
+            },
+          });
+        }
       }
     };
     if (!rollback) {
@@ -499,6 +561,12 @@ export async function startClientRuntime(
     activeRouteWatch?.stop(); activeRouteWatch = null;
     activeRouteSync?.stop(); activeRouteSync = null;
     try {
+      await activeClaudeIntercept?.stop();
+    } catch (error) {
+      console.warn(`[client] claude intercept stop failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    activeClaudeIntercept = null;
+    try {
       await activeSupervisor?.stop();
     } catch (error) {
       console.warn(`[client] link supervisor stop failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -520,22 +588,26 @@ export async function startClientRuntime(
   };
 
   let shuttingDown = false;
-  standaloneRecycleAllowed = () => {
+  const completedDisconnectOwnership = () => {
     try {
-      if (shuttingDown || observeExplicitStop()) return false;
-      if (!clientStopping) return true;
-      // A retained sync fence is not an active exit. Only a completed disconnect of this exact
-      // served owner permits recovery; partial cleanup, a new connect or uncertain state cannot.
       return withConfigMutationLockSync(() => {
-        if (observeExplicitStop()) return false;
+        if (shuttingDown || observeExplicitStop()) return false;
         const receipt = readDesktopDisconnectReceipt();
         return ownerProven() && !pendingClientConnectMayOwnToken()
           && readClientConnectionStateWithEvidence().kind === "disconnected"
           && receipt.kind === "valid" && receipt.value.phase === "complete"
           && sameClientConnectionOwner(receipt.value.owner, state.value)
           && receipt.value.tokenFingerprint === state.value.tokenFingerprint;
-      });
-    } catch { return false; }
+      }) ? "owned" : "refused";
+    } catch (error) {
+      return retryableClientRollbackLock(error) ? "busy" : "refused";
+    }
+  };
+  standaloneRecycleAllowed = () => {
+    // A retained sync fence is not an active exit. Only this owner's completed disconnect
+    // permits recovery after that fence.
+    try { return !shuttingDown && !observeExplicitStop() && (!clientStopping || completedDisconnectOwnership() === "owned"); }
+    catch { return false; }
   };
   const restartController: ClientRestartController = createClientRestartController({
     stopping: () => !standaloneRecycleAllowed(),
@@ -567,8 +639,21 @@ export async function startClientRuntime(
       );
     },
     resume: async () => {
-      const recycleAfterRollback = () => {
-        if (standaloneRecycleAllowed()) return recycleStandalone(state.value.tokenFingerprint);
+      const deadline = performance.now() + CLIENT_RESTART_REBIND_WAIT_MS;
+      const recycleAfterRollback = async () => {
+        if (standaloneRecycleAllowed()) await recycleStandalone(state.value.tokenFingerprint);
+        // An admitted recycle exits this process. A refused one may return after the original
+        // listener stopped. Fail only while this generation still owns the completed disconnect.
+        const current = () => !activeServer && activeLinkForRecycle?.connection === state.value && activeLinkForRecycle.isServingGeneration();
+        const probe = () => current() ? completedDisconnectOwnership() : "refused";
+        let proof = await retryClientRollback(probe, { deadline });
+        // The rebind can use the whole budget. Still take one immediate, locked observation
+        // before reporting unresolved ownership; this does not start another wait.
+        if (proof === "busy") proof = probe();
+        if (proof === "owned" && current() && !observeExplicitStop()) {
+          throw Object.assign(new Error("Could not hand off the disconnected Link listener"), { code: "client_recycle_unpublished" });
+        }
+        if (proof === "busy" && current()) console.warn("[client] restart: could not verify disconnect ownership before the recovery deadline; check ocx status");
       };
       // The connection may have changed while the replacement was starting (`ocx disconnect`, a
       // new connect). Serving the old one again would be a stale runtime nothing recycles; hand
@@ -577,11 +662,39 @@ export async function startClientRuntime(
         await recycleAfterRollback();
         return;
       }
-      if (!(await retryClientRollback(async remainingMs => {
-        observeExplicitStop();
-        if (clientRestartRollbackAction(state.value, readClientConnectionState()) === "recycle") return "refused";
-        return serve({ port: servedPort, portWaitMs: remainingMs });
-      }))) {
+      let rollbackResult: ClientRollbackAttempt | "bind_failed";
+      let bindError: unknown;
+      try {
+        rollbackResult = await retryClientRollback(async remainingMs => {
+          observeExplicitStop();
+          if (clientRestartRollbackAction(state.value, readClientConnectionState()) === "recycle") return "refused";
+          return serve({ port: servedPort, portWaitMs: remainingMs });
+        }, { deadline });
+      } catch (error) {
+        if (!linkMode) throw error;
+        bindError = error;
+        rollbackResult = "bind_failed";
+      }
+      if (rollbackResult !== "published") {
+        // The old config can still be current after a new connect claims its credential.
+        // Take the final snapshot under C, which excludes publication of that pending marker.
+        if (linkMode && clientRestartRollbackAction(state.value, readClientConnectionStateWithEvidence()) === "resume") {
+          let action: "defer" | "resume" | "recycle";
+          try {
+            action = withConfigMutationLockSync(() => shuttingDown || observeExplicitStop() || pendingClientConnectMayOwnToken()
+              ? "defer" : clientRestartRollbackAction(state.value, readClientConnectionStateWithEvidence()));
+          } catch {
+            console.warn("[client] restart: could not verify ownership of the unpublished Link listener; check ocx status");
+            return;
+          }
+          if (action === "defer") return;
+          if (action === "resume") {
+            throw Object.assign(
+              new Error("Could not republish the Link listener", bindError !== undefined ? { cause: bindError } : undefined),
+              { code: "client_rollback_unpublished" },
+            );
+          }
+        }
         await recycleAfterRollback();
       }
     },
@@ -603,8 +716,8 @@ export async function startClientRuntime(
     if (recycleTimer) {
       clearTimeout(recycleTimer);
       recycleTimer = undefined;
-      recycleScheduled = false;
     }
+    recycleScheduled = false;
     const fenceSync = () => {
       if (!linkMode) return true;
       try { markClientRuntimeStopping({ pid: process.pid, port: servedPort, attestationSecret }); return true; }
@@ -625,6 +738,12 @@ export async function startClientRuntime(
       activeReporter = null;
       activeRouteWatch?.stop(); activeRouteWatch = null;
       activeRouteSync?.stop(); activeRouteSync = null;
+      try {
+        await activeClaudeIntercept?.stop();
+      } catch (error) {
+        console.warn(`[client] claude intercept stop failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      activeClaudeIntercept = null;
       try {
         await activeSupervisor?.stop();
       } catch (error) {

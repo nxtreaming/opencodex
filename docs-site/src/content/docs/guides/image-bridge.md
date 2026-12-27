@@ -3,6 +3,39 @@ title: Image Bridge
 description: Route image_generation hosted-tool calls to xAI Grok Imagine when using a non-OpenAI provider.
 ---
 
+## Optional image tools for MCP clients
+
+These tools use the image endpoint independently of the hosted tool bridge.
+The proxy must listen on the port explicitly set in a valid config file.
+
+Start the local proxy and configure its image route first. In a stdio MCP
+client, replace `IMAGE_MODEL_ID` with an ID supported by that route.
+
+```json
+{
+  "mcpServers": {
+    "ocx-media": {
+      "command": "ocx",
+      "args": ["media", "mcp", "--model", "IMAGE_MODEL_ID"]
+    }
+  }
+}
+```
+
+Repeat `--model` to allow more IDs. `list_media_models` reports this list
+without checking availability or prices. `generate_image` takes a prompt,
+an allowed model and an optional size, and returns one inline image.
+The local proxy must belong to the current OpenCodex home, and generation is
+refused before dispatch if the active image bridge or fallback route would
+substitute a different model than requested.
+The chat model stays unchanged. Remote hubs and proxies requiring a separate
+client key are unsupported.
+
+The proxy controls routing and billing. Require tool approval in your client
+if you want to confirm each charge. The tool sends one POST and waits up to
+180 seconds. Check usage before retrying a cancelled or timed-out request
+because the provider may still complete it.
+
 ## Overview
 
 When you route Codex through a non-OpenAI model (Claude, Gemini, Grok, etc.), the
@@ -29,6 +62,11 @@ xAI Grok Imagine, so the model you're actually chatting with can still generate 
   `images.bridgeEnabled` is `true` **and** `images.provider` is omitted. Setting
   `images.provider` explicitly hands `/v1/images` to that provider, and its own
   validation errors are returned as-is rather than being retried through xAI.
+
+  For edits routed to xAI, the smaller of `maxInboundBodyBytes` and 100 MiB limits the
+  decompressed JSON request. Each inline image can contain about 66.7 MiB of base64 text.
+  Distinct inline images share a 100 MiB encoded-data budget. HTTPS image URLs count toward
+  the five-source limit and add no inline image data.
 
   ```json
   {

@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { createTranslatorBudget } from "../../src/lib/translator-budget";
+import { clientFacingModelLabel } from "../../src/lib/error-destination";
+import { preparedInputRefusal } from "../../src/server/responses/input-admission-response";
 import {
   ADMISSION_TOLERANCE,
   checkComboTargetInputAdmission,
@@ -195,6 +198,30 @@ describe("estimateInputTokens", () => {
     expect(estimateInputTokens(parsed, "test-model")).toBe(Math.ceil(decoded / 256));
   });
 
+  test("charges a tool result's audio as its text marker when the wire describes it", () => {
+    // Messages has no audio block: the adapter sends a short marker instead of the clip (#10067),
+    // so charging the decoded bytes would refuse turns the target can serve.
+    const base64 = "A".repeat(75_000);
+    const parsed = request([{
+      role: "toolResult",
+      toolCallId: "c1",
+      toolName: "listen",
+      isError: false,
+      timestamp: 0,
+      content: [{ type: "audio", data: base64, format: "wav", text: "[audio: wav]" }],
+    }]);
+    const decoded = Math.floor((75_000 * 3) / 4);
+    expect(estimateInputTokens(parsed, "test-model")).toBe(Math.ceil(decoded / 256));
+    expect(estimateInputTokens(parsed, "test-model", undefined, { describeToolOutputAudio: true })).toBeLessThan(50);
+    // The exemption is for tool results only: a user's own clip still costs its bytes.
+    const direct = request([{
+      role: "user",
+      timestamp: 0,
+      content: [{ type: "audio", data: base64, format: "wav", text: "[audio: wav]" }],
+    }]);
+    expect(estimateInputTokens(direct, "test-model", undefined, { describeToolOutputAudio: true })).toBe(Math.ceil(decoded / 256));
+  });
+
   test("charges a remote image a flat cost, not its URL length", () => {
     const short = request([{
       role: "user",
@@ -217,6 +244,51 @@ describe("estimateInputTokens", () => {
 });
 
 describe("checkInputAdmission", () => {
+  test("a verified concrete model can refuse an input that fit the Daybreak alias", async () => {
+    const alias = "gpt-daybreak-blue-latest", model = "gpt-6-sol";
+    const route = { providerName: "openai", provider: { ...CANONICAL_NATIVE, modelContextWindows: { [model]: 1_000 } } };
+    const parsed = request([{ role: "user", content: [{ type: "text", text: "a".repeat(25_000) }] }]);
+    const config = { port: 10100, defaultProvider: "openai", providers: { openai: route.provider } };
+    const check = () => preparedInputRefusal(parsed, route, config, {}, clientFacingModelLabel(alias), false, createTranslatorBudget(), {} as never);
+    parsed.modelId = alias;
+    expect(check()).toBeUndefined();
+    parsed.modelId = model;
+    expect(check()?.status).toBe(413);
+    parsed._compactionRequest = true;
+    expect(check()).toBeUndefined();
+  });
+
+  test("a combo Messages target is judged on the audio marker at dispatch", () => {
+    // Same rule as the combo preflight: the clip is not sent, so its bytes must not refuse the
+    // turn on the strict combo admission that runs before dispatch.
+    const parsed = request([{
+      role: "toolResult", toolCallId: "c1", toolName: "listen", isError: false, timestamp: 0,
+      content: [{ type: "audio", data: "A".repeat(1_048_576), format: "wav", text: "[audio: wav]" }],
+    }]);
+    parsed.modelId = "claude-x";
+    const provider: OcxProviderConfig = { adapter: "anthropic", baseUrl: "https://example.test", contextWindow: 3_000 };
+    const route = { providerName: "anthropic", provider };
+    const config = { port: 10100, defaultProvider: "anthropic", providers: { anthropic: provider } };
+    const label = clientFacingModelLabel("claude-x");
+    expect(preparedInputRefusal(parsed, route, config, { comboAttempt: true }, label, true, createTranslatorBudget(), {} as never)).toBeUndefined();
+  });
+
+  test("a combo Messages target with only an input limit is judged on the audio marker too", () => {
+    // No known context window: the combo check falls back to the loose gate, which must use the
+    // same estimate. A direct request keeps charging the bytes.
+    const parsed = request([{
+      role: "toolResult", toolCallId: "c1", toolName: "listen", isError: false, timestamp: 0,
+      content: [{ type: "audio", data: "A".repeat(1_048_576), format: "wav", text: "[audio: wav]" }],
+    }]);
+    const provider: OcxProviderConfig = {
+      adapter: "anthropic", baseUrl: "https://example.test", modelMaxInputTokens: { "custom-x": 1_000 },
+    };
+    const combo = checkComboTargetInputAdmission(parsed, provider, "custom", "custom-x", undefined, { describeToolOutputAudio: true });
+    expect(combo.ceiling).toBe(1_000);
+    expect(combo.admitted).toBe(true);
+    expect(checkInputAdmission(parsed, provider, "custom", "custom-x").admitted).toBe(false);
+  });
+
   const provider: OcxProviderConfig = {
     adapter: "openai-chat",
     baseUrl: "https://example.test/v1",

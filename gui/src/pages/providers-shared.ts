@@ -7,9 +7,11 @@ export interface ProvidersConfig {
     hasApiKey?: boolean;
     hasHeaders?: boolean;
     defaultModel?: string;
+    codexDaybreakModel?: string;
+    supportsCodexDaybreakModelSelection?: boolean;
     models?: string[];
     liveModels?: boolean;
-    transientRetryOn5xx?: { enabled?: boolean; attempts?: number };
+    transientRetryOn5xx?: { enabled?: boolean; attempts?: number; holdMaxMs?: number; overloadBackoff?: "extended" };
     upstreamHttpVersion?: "auto" | "http1.1" | "h1" | "http2" | "h2";
     reasoningWireFormat?: "gateway-object";
     preserveResponsesReasoningContent?: boolean;
@@ -26,6 +28,8 @@ export interface ProvidersConfig {
     discovery?: import("../models-groups").ProviderDiscoverySummary;
     note?: string;
     codexAccountMode?: "direct" | "pool";
+    restrictToLocalInteractive?: boolean;
+    quotaPolling?: boolean;
     xaiResponsesOptInState?: boolean | "mixed";
   }>;
 }
@@ -75,6 +79,11 @@ const OAUTH_LABELS: Record<string, string> = {
   devin: "Devin",
   "dsh-account": "DeepSeek Account (DSH)",
   "workbuddy-ai": "WorkBuddy AI",
+  "command-code": "Command Code - Auth",
+  "orcarouter-oauth": "OrcaRouter - Auth",
+  kiro: "Kiro (AWS CodeWhisperer)",
+  "m365-copilot": "Microsoft 365 Copilot",
+  nous: "Nous Portal",
 };
 
 export const oauthLabel = (id: string) => OAUTH_LABELS[id] ?? id;

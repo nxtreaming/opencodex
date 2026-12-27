@@ -15,12 +15,17 @@ import { oauthAccountDisplayLabel, providerAuthSurface } from "../../provider-wo
 import { oauthCredentialSlot } from "../../../../src/oauth/credential-siblings";
 import { oauthLabel } from "../../pages/providers-shared";
 import AccountAutoSwitchControl from "../AccountAutoSwitchControl";
+import AccountPriorityControl from "../AccountPriorityControl";
+import { normalizeAccountPriority } from "../../account-priority";
 import {
   formatOAuthHealthSummary,
   oauthHealthIsCooldown,
   oauthHealthShowsReauth,
 } from "../../oauth-health-display";
 import CodexAccountPool from "../CodexAccountPool";
+import AccountPoolBar from "../pool/AccountPoolBar";
+import AccountRowActions from "../pool/AccountRowActions";
+import CircuitBreakerPill from "../pool/CircuitBreakerPill";
 import AnthropicAccountPoolSettings from "./AnthropicAccountPoolSettings";
 import NativePassthroughSetting from "./NativePassthroughSetting";
 import { LoginHint as LoginHintView } from "../login-url-block";
@@ -57,13 +62,17 @@ const COCKPIT_IMPORT_MAX_BYTES = 256 * 1024;
 const EMPTY_OAUTH_ACCOUNTS: OAuthAccountRow[] = [];
 const EMPTY_API_KEYS: ApiKeyRow[] = [];
 
-/**
- * One predicate for "this row cannot spend a coupon right now". The read set and
- * the badge must agree: a row fetched here and hidden there is a billing RPC
- * spent on a 401.
- */
 function accountShowsReauth(account: OAuthAccountRow): boolean {
   return Boolean(account.needsReauth) || oauthHealthShowsReauth(account.health?.status);
+}
+
+/**
+ * One predicate for "this row can read/spend a reset grant or coupon right now".
+ * The read set and the badge must agree: paused and reauth-required accounts are
+ * rejected by the server before upstream dispatch, so querying them always returns 401.
+ */
+function accountCanReadResets(account: OAuthAccountRow): boolean {
+  return !accountShowsReauth(account) && account.paused !== true;
 }
 
 function XaiChatOptInControl({
@@ -243,6 +252,7 @@ export default function ProviderAuthPanel({
   const [manualCodeBusy, setManualCodeBusy] = useState(false);
   const [manualCodeMsg, setManualCodeMsg] = useState("");
   const [manualCodeOk, setManualCodeOk] = useState(true);
+  const [poolRefreshVersion, setPoolRefreshVersion] = useState(0);
   const connectionIdentity = JSON.stringify([apiBase, item.name, accounts.find(account => account.active)?.id, keys.find(key => key.active)?.id]);
   const [quotaRefreshState, setQuotaRefreshState] = useState<{
     identity: string; refreshing: boolean; result: { ok: boolean; text: string } | null;
@@ -266,7 +276,7 @@ export default function ProviderAuthPanel({
   const grokCouponsEnabled = isOauth && item.name === "xai" && accounts.length > 0;
   const grokAccountIds = useMemo(
     () => (grokCouponsEnabled
-      ? accounts.filter(account => !accountShowsReauth(account)).map(account => account.id)
+      ? accounts.filter(accountCanReadResets).map(account => account.id)
       : []),
     [grokCouponsEnabled, accounts],
   );
@@ -276,7 +286,7 @@ export default function ProviderAuthPanel({
   const isAnthropicPool = isAnthropicInstanceId(item.name) && anthropicInstanceRowShapeMatches(item.name, item);
   const claudeGrantsEnabled = isOauth && isAnthropicPool && accounts.length > 0;
   const claudeAccountIds = useMemo(
-    () => (claudeGrantsEnabled ? accounts.filter(account => !accountShowsReauth(account)).map(account => account.id) : []),
+    () => (claudeGrantsEnabled ? accounts.filter(accountCanReadResets).map(account => account.id) : []),
     [claudeGrantsEnabled, accounts],
   );
   const claudeGrants = useAnthropicResetGrants({ apiBase, provider: isAnthropicInstanceId(item.name) ? item.name : "anthropic", accountIds: claudeAccountIds, enabled: claudeGrantsEnabled });
@@ -311,20 +321,7 @@ export default function ProviderAuthPanel({
       <section className="pwi-section pwi-auth-section" aria-label={t("pws.availableAccounts")}>
         <h3 className="pwi-section-title">{t("pws.availableAccounts")}</h3>
         <div className="pwi-auth-body">
-          {codexController && codexController.accounts.length > 1 && (
-            <AccountQuotaTable
-              strategy={(codexController.readLastActive() as { accountPoolStrategy?: string } | undefined)?.accountPoolStrategy}
-              accounts={codexController.accounts.map(account => ({
-                id: account.id, label: account.alias ?? (account.email || t("codexAuth.mainAccount")), plan: account.plan ?? null,
-                active: account.id === codexController.activeId, paused: account.paused, needsReauth: account.needsReauth, health: account.health,
-                quota: account.quota && {
-                  ...account.quota,
-                  fiveHourPercent: account.quota.fiveHourPercent ?? account.quota.shortPercent,
-                  fiveHourResetAt: account.quota.fiveHourResetAt ?? account.quota.shortResetAt,
-                },
-              }))}
-            />
-          )}
+          {/* Canonical Codex pool surface shared with #codex-set; avoids duplicating account rows above CodexAccountPool. */}
           <CodexAccountPool
             apiBase={apiBase}
             targetKey={targetKey}
@@ -518,12 +515,24 @@ export default function ProviderAuthPanel({
           <>
             {isAnthropicPool && (
               <AnthropicAccountPoolSettings
-                key={`${apiBase}:${item.name}`}
+                key={`${targetKey ?? apiBase}:${item.name}`}
                 apiBase={apiBase}
                 targetKey={targetKey}
                 provider={isAnthropicInstanceId(item.name) ? item.name : "anthropic"}
                 accountCount={accounts.length}
+                refreshVersion={poolRefreshVersion}
                 onThresholdChange={threshold => { void authHandlers?.onAccountPoolThreshold?.(item.name, threshold); }}
+              />
+            )}
+            {!isAnthropicPool && !isAnthropicInstanceId(item.name) && accounts.length > 0 && (
+              <AccountPoolBar
+                key={`${targetKey ?? apiBase}:${item.name}:generic`}
+                apiBase={apiBase}
+                targetKey={targetKey}
+                provider={item.name}
+                kind="generic"
+                accountCount={accounts.length}
+                refreshVersion={poolRefreshVersion}
               />
             )}
             {/* Global Claude Code setting; it decides whether Claude Code's own traffic reaches the pool above. */}
@@ -692,15 +701,16 @@ export default function ProviderAuthPanel({
                   const organizationName = isAnthropicPool ? account.organizationName : undefined;
                   const showReauth = accountShowsReauth(account);
                   const inCooldown = oauthHealthIsCooldown(account.health?.status);
+                  const accountWideCooldown = inCooldown && account.health?.scope !== "family";
                   const kiroReason = kiroSkipReasonKey(account, item.name);
                   const accountCell = (
                     <button type="button" className="aqt-account-main"
-                      onClick={() => { if (!account.active && !account.paused && !showReauth && !inCooldown && !controlsLocked) void authHandlers.onSwitchAccount(item.name, account); }}
+                      onClick={() => { if (!account.active && !account.paused && !showReauth && !accountWideCooldown && !controlsLocked) void authHandlers.onSwitchAccount(item.name, account); }}
                       aria-current={account.active ? "true" : undefined}
                       aria-label={`${row.account.label}${organizationName ? ` — ${organizationName}` : ""}${row.plan ? ` — ${row.plan}` : ""}${account.active ? ` — ${t("pws.accountCurrent")}` : ""}`}
                       title={account.paused && account.pauseDetails ? formatAccountPauseTooltip(t, locale, account.pauseDetails) : undefined}
-                      disabled={Boolean(account.paused || showReauth || inCooldown || controlsLocked)}>
-                      <span className={`pwi-auth-dot ${showReauth ? "pwi-auth-dot--warn" : account.active && !account.paused ? "pwi-auth-dot--ok" : "pwi-auth-dot--off"}`} aria-hidden="true" />
+                      disabled={Boolean(account.paused || showReauth || accountWideCooldown || controlsLocked)}>
+                      <span className={`pwi-auth-dot ${showReauth || row.flag === "quotaExhausted" || row.flag === "quotaFull" || row.flag === "quotaLimited" || row.flag === "rateLimited" ? "pwi-auth-dot--warn" : account.active && !account.paused ? "pwi-auth-dot--ok" : "pwi-auth-dot--off"}`} aria-hidden="true" />
                       <span className="aqt-account-copy">
                         <span className="aqt-account-label">{row.account.label}</span>
                         {account.maskedLabel && account.maskedLabel !== row.account.label &&
@@ -712,11 +722,27 @@ export default function ProviderAuthPanel({
                       {switchingAccountId === account.id && <span className="badge badge-muted">{t("pws.accountSwitching")}</span>}
                     </button>
                   );
+                  const rowCircuitState = account.circuitState ?? (inCooldown ? (account.health?.scope === "family" ? "half-open" : "open") : "closed");
                   const actions = <>
-                    {claudeGrantsEnabled && !showReauth && (
+                    <AccountRowActions
+                      apiBase={apiBase}
+                      targetKey={targetKey}
+                      provider={item.name}
+                      accountId={account.id}
+                      accountLabel={row.account.label}
+                      circuitState={rowCircuitState}
+                      cooldownUntil={account.health?.until}
+                      canClearCooldown={!isAnthropicInstanceId(item.name) || isAnthropicPool}
+                      disabled={busy || controlsLocked}
+                      onCleared={() => {
+                        setPoolRefreshVersion(v => v + 1);
+                        return authHandlers.onRetryAccounts?.(item.name);
+                      }}
+                    />
+                    {claudeGrantsEnabled && accountCanReadResets(account) && (
                       <AnthropicGrantBadge entry={claudeGrants.entries[account.id]} t={t} onClick={() => setGrantAccount(account)} />
                     )}
-                    {grokCouponsEnabled && !showReauth && (
+                    {grokCouponsEnabled && accountCanReadResets(account) && (
                       <GrokCouponBadge entry={grokCoupons.entries[account.id]} t={t} onClick={() => setCouponAccount(account)} />
                     )}
                     {showReauth && (
@@ -764,6 +790,9 @@ export default function ProviderAuthPanel({
                   const probeEntry = probeEnabled ? accountProbe.entries[account.id] : undefined;
                   const threshold = isAnthropicPool && account.autoSwitchThresholdOverride !== undefined
                     && account.autoSwitchThreshold !== undefined && authHandlers.onAccountThreshold;
+                  // The same selection-order control the Codex cards use; it needs a second account to order against.
+                  const priority = isAnthropicPool && account.priority !== undefined && accounts.length > 1
+                    && authHandlers.onAccountPriority;
                   const parts = [
                     healthSummary && <p key="health">{healthSummary}</p>,
                     inCooldown && <p key="cooldown">{t("pws.healthCooldownHint")}</p>,
@@ -774,6 +803,15 @@ export default function ProviderAuthPanel({
                       </a>
                     ),
                     probeEntry && <AccountProbeResultLine key="probe" entry={probeEntry} />,
+                    priority && (
+                      <AccountPriorityControl key="priority"
+                        value={account.priority!} selectId={`anthropic-priority-${account.id}`}
+                        disabled={busy || controlsLocked}
+                        onChange={value => {
+                          if (value !== normalizeAccountPriority(account.priority)) void authHandlers.onAccountPriority!(item.name, account, value);
+                        }}
+                      />
+                    ),
                     threshold && (
                       <AccountAutoSwitchControl key="threshold"
                         accountLabel={row.account.label} inputId={`anthropic-threshold-${account.id}`}
@@ -852,6 +890,17 @@ export default function ProviderAuthPanel({
 
         {isKeyAuth && (
           <>
+            {keys.length >= 2 && !isAnthropicInstanceId(item.name) && (
+              <AccountPoolBar
+                key={`${targetKey ?? apiBase}:${item.name}:api-key`}
+                apiBase={apiBase}
+                targetKey={targetKey}
+                provider={item.name}
+                kind="api-key"
+                accountCount={keys.length}
+                refreshVersion={poolRefreshVersion}
+              />
+            )}
             {keys.length > 0 && (
               <ul className="pwi-auth-list">
                 {keys.map(entry => {
@@ -876,6 +925,9 @@ export default function ProviderAuthPanel({
                       {entry.active && !entry.disabled && <span className="badge badge-primary">{t("prov.accountActive")}</span>}
                       {switching && <span className="badge badge-muted">{t("pws.accountSwitching")}</span>}
                     </button>
+                    {entry.circuitState && entry.circuitState !== "closed" && (
+                      <CircuitBreakerPill state={entry.circuitState} until={entry.cooldownUntil} showClosed={false} />
+                    )}
                     {authHandlers.onPauseApiKey && (
                       <button type="button" className="btn btn-ghost btn-sm"
                         aria-label={`${t(entry.disabled ? "codexAuth.resume" : "codexAuth.pause")} — ${entry.label ?? entry.masked}`}

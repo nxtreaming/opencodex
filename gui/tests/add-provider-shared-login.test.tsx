@@ -79,7 +79,7 @@ async function mountModal(accountStatus: Record<string, AccountLoginStatus>, onA
     root = createRoot(host);
     root.render(
       <LanguageProvider>
-        <AddProviderModal apiBase="" existingNames={["kimi"]} initialTier="paid" accountStatus={accountStatus}
+        <AddProviderModal apiBase="" existingNames={["kimi"]} initialTier="accounts" accountStatus={accountStatus}
           onClose={() => {}} onAdded={onAdded} />
       </LanguageProvider>,
     );
