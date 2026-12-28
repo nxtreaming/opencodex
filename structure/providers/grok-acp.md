@@ -88,12 +88,32 @@ tool calls, their endpoint and the account switch rules are described in [parked
   `pollGrokLegacyDeviceToken`, `acquireGrokLegacyOAuthToken`) and refresh
   (`refreshGrokLegacyOAuthToken`) with `redirect: "error"` (deterministic
   `GrokLegacyOAuthRedirectError` with fixed wording and no `cause`), clamped poll intervals
-  (`[1s, ttlMs]`) and grant TTLs (`(0, 30m]`), `slow_down` (+5s), and `Retry-After` handling.
+  (`[1s, ttlMs]`) and grant TTLs (`(0, 30m]`), `slow_down` (+5s), and `Retry-After` handling. A
+  refresh retries only HTTP 429, as the
+  [refresh token safety contract](generic-account-pool.md#refresh-token-safety) requires.
 - Runs a 0-turn billing/credits probe (`probeGrokLegacyCreditsQuota`) against
   `https://cli-chat-proxy.grok.com/v1/billing?format=credits` with `redirect: "error"`, 8s
   timeout, and 512 KiB response cap. HTTP 403 `[WKE=privacy-mode:legacy]` returns terminal
   `not_eligible` and stops before any monthly `/v1/billing` fallback; HTTP 401 returns
   `needs_login`.
 
-Tests: `tests/adapters/grok-acp-core.test.ts`, `tests/adapters/grok-acp-adapter.test.ts`, and
-`tests/providers/grok-legacy-oauth.test.ts`.
+## Production Wiring, Management Routes, and `cursor-acp` Deprecation
+
+- `grok-acp` is registered in `data/providers/registry.v1.json`, and `src/adapters/registry.ts`, excluded from
+  API-key pools (`src/providers/account-pool/unified-pool-contract.ts`), and supports D18 optional
+  profile labels via `src/adapters/acp-core/profile-metadata.ts` (including `"default"`).
+- `grok-legacy-oauth` is registered in `data/providers/registry.v1.json`, `src/oauth/provider-table.ts`,
+  `src/providers/xai-transport.ts`, and `src/providers/xai-privacy-mode.ts` with its own isolated
+  credential slot (never sharing credentials with `xai`, `grok-acp`, or `cursor`).
+- `data/providers/registry.v1.json` marks `cursor-acp` deprecated while preserving `src/adapters/cursor-acp/` for existing saved
+  configs.
+- Lazy management routes (`src/server/management/grok-acp-routes.ts`,
+  `src/server/management/grok-legacy-oauth-routes.ts`, mounted in `src/server/management-api.ts`
+  and declared in `src/server/management/route-registry.ts`) expose
+  `GET /api/grok-acp/accounts`, `POST /api/grok-acp/accounts`, `GET /api/grok-acp/quota`,
+  `GET /api/grok-legacy-oauth/login`, `POST /api/grok-legacy-oauth/login`, and
+  `GET /api/grok-legacy-oauth/quota`. The quota route answers `needs_login` only when a login is
+  required. A paused account or a failed refresh is `error`, because the saved login may be good.
+
+Tests: `tests/adapters/grok-acp-core.test.ts`, `tests/adapters/grok-acp-adapter.test.ts`,
+`tests/providers/grok-legacy-oauth.test.ts`, and `tests/adapters/grok-acp-wiring.test.ts`.

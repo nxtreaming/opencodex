@@ -3,8 +3,11 @@ import { accountProbeCopy } from "./account-probe-copy";
 import { shellV2Copy } from "./shell-v2-copy";
 import { codexCliUpdateCopy } from "./codex-cli-update-copy";
 import { remoteLinkDiagnosticsCopy } from "./remote-link-diagnostics-copy";
+import { logsHistoryCopy } from "./logs-history-copy";
+import { remoteLinkParityCopy } from "./remote-link-parity-copy";
 import { clientDeliveryCopy } from "./client-delivery-copy";
 import { remoteLinkChildCopy } from "./remote-link-child-copy";
+import { remoteLinkChildQuotaCopy } from "./remote-link-child-quota-copy";
 import { gatewayClientsCopy } from "./gateway-clients-copy";
 import { apiKeyPoliciesCopy } from "./api-key-policies-copy";
 import { connectionsCopy } from "./connections-copy";
@@ -168,8 +171,11 @@ export const fr: Record<TKey, string> = {
   ...shellV2Copy("fr"),
   ...codexCliUpdateCopy("fr"),
   ...remoteLinkDiagnosticsCopy("fr"),
+  ...logsHistoryCopy("fr"),
+  ...remoteLinkParityCopy("fr"),
   ...clientDeliveryCopy("fr"),
   ...remoteLinkChildCopy("fr"),
+  ...remoteLinkChildQuotaCopy("fr"),
   ...gatewayClientsCopy("fr"),
   ...apiKeyPoliciesCopy("fr"),
   ...connectionsCopy("fr"),
@@ -3486,7 +3492,7 @@ export const fr: Record<TKey, string> = {
   "anthropicGrant.unresolvedPrior": "Une tentative de réinitialisation précédente sur ce compte n’est pas encore confirmée. Réessayez cette tentative au lieu d’en lancer une nouvelle.",
   "anthropicGrant.expired": "La tentative précédente n’a pas pu être confirmée à temps. Relisez le compte avant d’utiliser une réinitialisation.",
   "anthropicGrant.identityMismatch": "Cette réinitialisation appartient à un autre compte. Fermez cette boîte de dialogue et recommencez.",
-  "resetSession.required": "Cette connexion au tableau de bord ne permet pas d’utiliser les réinitialisations. Il faut une session locale du tableau de bord ou un navigateur associé avec ocx gui pair --origin <adresse du tableau de bord> ; le jeton d’administration ne suffit pas, même sur un appareil mémorisé. Un proxy autonome lié à une adresse autre que de bouclage, comme 0.0.0.0, ne prend en charge aucune des deux options.",
+  "resetSession.required": "Cette connexion au tableau de bord ne permet pas d’utiliser les réinitialisations. Il faut une session locale du tableau de bord ou un navigateur associé avec ocx gui pair --origin <adresse du tableau de bord> ; le jeton d’administration ne suffit pas, même sur un appareil mémorisé.",
   "anthropicGrant.journalBusy": "Le journal des réinitialisations est occupé ou indisponible. Rien n’a été utilisé ; réessayez dans un instant.",
   "anthropicGrant.failed": "La demande de réinitialisation a échoué. Vérifiez le compte avant de réessayer.",
   "anthropicGrant.noOperationId": "Ce navigateur ne peut pas générer d’ID de requête ; les réinitialisations sont donc désactivées ici.",

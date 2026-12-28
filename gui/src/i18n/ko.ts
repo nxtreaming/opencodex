@@ -3,8 +3,11 @@ import { accountProbeCopy } from "./account-probe-copy";
 import { shellV2Copy } from "./shell-v2-copy";
 import { codexCliUpdateCopy } from "./codex-cli-update-copy";
 import { remoteLinkDiagnosticsCopy } from "./remote-link-diagnostics-copy";
+import { logsHistoryCopy } from "./logs-history-copy";
+import { remoteLinkParityCopy } from "./remote-link-parity-copy";
 import { clientDeliveryCopy } from "./client-delivery-copy";
 import { remoteLinkChildCopy } from "./remote-link-child-copy";
+import { remoteLinkChildQuotaCopy } from "./remote-link-child-quota-copy";
 import { gatewayClientsCopy } from "./gateway-clients-copy";
 import { apiKeyPoliciesCopy } from "./api-key-policies-copy";
 import { connectionsCopy } from "./connections-copy";
@@ -168,8 +171,11 @@ export const ko: Record<TKey, string> = {
   ...shellV2Copy("ko"),
   ...codexCliUpdateCopy("ko"),
   ...remoteLinkDiagnosticsCopy("ko"),
+  ...logsHistoryCopy("ko"),
+  ...remoteLinkParityCopy("ko"),
   ...clientDeliveryCopy("ko"),
   ...remoteLinkChildCopy("ko"),
+  ...remoteLinkChildQuotaCopy("ko"),
   ...gatewayClientsCopy("ko"),
   ...apiKeyPoliciesCopy("ko"),
   ...connectionsCopy("ko"),
@@ -2830,7 +2836,7 @@ export const ko: Record<TKey, string> = {
   "anthropicGrant.unresolvedPrior": "이 계정의 이전 리셋 시도가 아직 확인되지 않았습니다. 새로 시작하지 말고 그 시도를 다시 보내세요.",
   "anthropicGrant.expired": "이전 시도를 제때 확인하지 못했습니다. 리셋을 쓰기 전에 계정을 다시 읽으세요.",
   "anthropicGrant.identityMismatch": "이 리셋은 다른 계정에 속합니다. 이 대화상자를 닫고 다시 시작하세요.",
-  "resetSession.required": "이 대시보드 로그인으로는 리셋을 사용할 수 없습니다. 로컬 대시보드 세션이나 ocx gui pair --origin <대시보드 주소>로 페어링한 브라우저가 필요합니다. 관리자 토큰 로그인은 기억된 기기에서도 사용할 수 없습니다. 0.0.0.0처럼 루프백이 아닌 주소에 바인딩한 단독 프록시는 두 방법을 모두 지원하지 않습니다.",
+  "resetSession.required": "이 대시보드 로그인으로는 리셋을 사용할 수 없습니다. 로컬 대시보드 세션이나 ocx gui pair --origin <대시보드 주소>로 페어링한 브라우저가 필요합니다. 관리자 토큰 로그인은 기억된 기기에서도 사용할 수 없습니다.",
   "anthropicGrant.journalBusy": "리셋 저널이 사용 중이거나 열리지 않습니다. 리셋은 사용되지 않았습니다. 잠시 후 다시 시도하세요.",
   "anthropicGrant.failed": "리셋 요청이 실패했습니다. 다시 시도하기 전에 계정을 확인하세요.",
   "anthropicGrant.noOperationId": "이 브라우저는 요청 ID를 만들 수 없어 여기서는 리셋을 쓸 수 없습니다.",

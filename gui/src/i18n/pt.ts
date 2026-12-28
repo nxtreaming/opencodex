@@ -3,8 +3,11 @@ import { accountProbeCopy } from "./account-probe-copy";
 import { shellV2Copy } from "./shell-v2-copy";
 import { codexCliUpdateCopy } from "./codex-cli-update-copy";
 import { remoteLinkDiagnosticsCopy } from "./remote-link-diagnostics-copy";
+import { logsHistoryCopy } from "./logs-history-copy";
+import { remoteLinkParityCopy } from "./remote-link-parity-copy";
 import { clientDeliveryCopy } from "./client-delivery-copy";
 import { remoteLinkChildCopy } from "./remote-link-child-copy";
+import { remoteLinkChildQuotaCopy } from "./remote-link-child-quota-copy";
 import { gatewayClientsCopy } from "./gateway-clients-copy";
 import { apiKeyPoliciesCopy } from "./api-key-policies-copy";
 import { connectionsCopy } from "./connections-copy";
@@ -170,8 +173,11 @@ export const pt: Record<TKey, string> = {
   ...shellV2Copy("pt"),
   ...codexCliUpdateCopy("pt"),
   ...remoteLinkDiagnosticsCopy("pt"),
+  ...logsHistoryCopy("pt"),
+  ...remoteLinkParityCopy("pt"),
   ...clientDeliveryCopy("pt"),
   ...remoteLinkChildCopy("pt"),
+  ...remoteLinkChildQuotaCopy("pt"),
   ...gatewayClientsCopy("pt"),
   ...apiKeyPoliciesCopy("pt"),
   ...connectionsCopy("pt"),
@@ -3528,7 +3534,7 @@ export const pt: Record<TKey, string> = {
   "anthropicGrant.unresolvedPrior": "Uma tentativa anterior de reset nesta conta ainda não foi confirmada. Repita essa tentativa em vez de iniciar uma nova.",
   "anthropicGrant.expired": "A tentativa anterior não pôde ser confirmada a tempo. Releia a conta antes de usar um reset.",
   "anthropicGrant.identityMismatch": "Esse reset pertence a outra conta. Feche este diálogo e comece de novo.",
-  "resetSession.required": "Este login do painel não pode usar resets. É necessária uma sessão local do painel ou um navegador pareado com ocx gui pair --origin <endereço do painel>; o token de administrador não é suficiente, nem mesmo em um dispositivo lembrado. Um proxy independente vinculado a um endereço que não é de loopback, como 0.0.0.0, não oferece suporte a nenhuma das duas opções.",
+  "resetSession.required": "Este login do painel não pode usar resets. É necessária uma sessão local do painel ou um navegador pareado com ocx gui pair --origin <endereço do painel>; o token de administrador não é suficiente, nem mesmo em um dispositivo lembrado.",
   "anthropicGrant.journalBusy": "O registro de resets está ocupado ou indisponível. Nada foi usado; tente novamente em instantes.",
   "anthropicGrant.failed": "A requisição de reset falhou. Verifique a conta antes de tentar novamente.",
   "anthropicGrant.noOperationId": "Este navegador não consegue gerar um ID de requisição, então os resets estão desativados aqui.",

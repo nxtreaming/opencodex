@@ -382,7 +382,8 @@
                 }
               ]
             }
-          }
+          },
+          { "id": "other", "quota": null, "circuit": null }
         ]
       }
     },
@@ -390,16 +391,74 @@
       "ok": true,
       "abiVersion": 1,
       "data": {
-        "accountId": null,
-        "reason": "no_usable_account",
+        "accountId": "other",
+        "reason": "next_in_order",
         "skipped": [
           {
             "accountId": "exhausted-5h",
             "reason": "quota_exhausted",
             "retryAtMs": 1796000005000
           }
-        ],
-        "retryAtMs": 1796000005000
+        ]
+      }
+    }
+  },
+  {
+    "name": "largest_u64_rounds_up_and_is_refused",
+    "request": {
+      "op": "select_account",
+      "payload": {
+        "nowMs": 1,
+        "target": { "family": "gemini" },
+        "accounts": [{ "id": "a", "cooldownUntilMs": 18446744073709551615 }]
+      }
+    },
+    "expectedErrorCode": "invalid_json"
+  },
+  {
+    "name": "integral_numbers_are_integers_however_they_are_written",
+    "request": {
+      "op": "fail_over_after_429",
+      "payload": {
+        "request": {
+          "nowMs": 1796000000000.0,
+          "target": { "family": "gemini" },
+          "accounts": [
+            { "id": "a", "cooldownUntilMs": -0 },
+            { "id": "b", "cooldownUntilMs": 1e3 }
+          ],
+          "maxFailovers": 5.0
+        },
+        "failedAccountId": "a",
+        "cooldownUntilMs": 1796000010000.0
+      }
+    },
+    "expected": {
+      "ok": true,
+      "abiVersion": 1,
+      "data": {
+        "decision": {
+          "accountId": "b",
+          "reason": "next_in_order",
+          "skipped": [
+            {
+              "accountId": "a",
+              "reason": "attempted",
+              "retryAtMs": 1796000010000
+            }
+          ]
+        },
+        "request": {
+          "strategy": "sticky_cache",
+          "nowMs": 1796000000000,
+          "target": { "family": "gemini" },
+          "accounts": [
+            { "id": "a", "cooldownUntilMs": 1796000010000 },
+            { "id": "b", "cooldownUntilMs": 1000 }
+          ],
+          "attemptedAccountIds": ["a"],
+          "maxFailovers": 5
+        }
       }
     }
   },
@@ -426,7 +485,7 @@
       "data": {
         "decision": {
           "accountId": "b",
-          "reason": "least_used",
+          "reason": "next_in_order",
           "skipped": [
             {
               "accountId": "a",
@@ -444,7 +503,7 @@
             { "id": "b" }
           ],
           "attemptedAccountIds": ["a"],
-          "maxFailovers": 2
+          "maxFailovers": 5
         }
       }
     }
@@ -503,6 +562,94 @@
       "payload": {
         "nowMs": 1796000000000,
         "target": { "family": "gemini" }
+      }
+    },
+    "expectedErrorCode": "invalid_json"
+  },
+  {
+    "name": "circuit_admit_ignores_snapshot_fields_from_a_newer_build",
+    "request": {
+      "op": "circuit_admit",
+      "payload": {
+        "snapshot": {
+          "state": "open",
+          "consecutiveFailures": 5,
+          "generation": 2,
+          "openedAtMs": 1795999990000,
+          "openUntilMs": 1796000020000,
+          "lastTransitionAtMs": 1795999990000,
+          "ewmaLatencyMs": 12.5,
+          "regions": { "us": ["a", null] }
+        },
+        "nowMs": 1796000000000
+      }
+    },
+    "expected": {
+      "ok": true,
+      "abiVersion": 1,
+      "data": {
+        "allowed": false,
+        "probe": false,
+        "reason": "open_cooldown",
+        "generation": 2,
+        "retryAtMs": 1796000020000,
+        "snapshot": {
+          "state": "open",
+          "consecutiveFailures": 5,
+          "halfOpenSuccesses": 0,
+          "halfOpenInFlight": 0,
+          "generation": 2,
+          "openedAtMs": 1795999990000,
+          "openUntilMs": 1796000020000,
+          "lastTransitionAtMs": 1795999990000
+        }
+      }
+    }
+  },
+  {
+    "name": "select_account_ignores_circuit_snapshot_fields_from_a_newer_build",
+    "request": {
+      "op": "select_account",
+      "payload": {
+        "nowMs": 1796000000000,
+        "target": { "family": "gemini" },
+        "accounts": [
+          {
+            "id": "a",
+            "circuit": { "state": "open", "generation": 2, "openUntilMs": 1796000020000, "fromTheFuture": true }
+          }
+        ]
+      }
+    },
+    "expected": {
+      "ok": true,
+      "abiVersion": 1,
+      "data": {
+        "accountId": null,
+        "reason": "no_usable_account",
+        "skipped": [{ "accountId": "a", "reason": "circuit_open", "retryAtMs": 1796000020000 }],
+        "retryAtMs": 1796000020000
+      }
+    }
+  },
+  {
+    "name": "invalid_known_snapshot_field_rejected_beside_a_newer_one",
+    "request": {
+      "op": "circuit_admit",
+      "payload": {
+        "snapshot": { "state": "quarter_open", "generation": 2, "fromTheFuture": true },
+        "nowMs": 1796000000000
+      }
+    },
+    "expectedErrorCode": "invalid_json"
+  },
+  {
+    "name": "invalid_unknown_circuit_config_field_rejected",
+    "request": {
+      "op": "circuit_admit",
+      "payload": {
+        "config": { "fromTheFuture": 1 },
+        "nowMs": 1796000000000
       }
     },
     "expectedErrorCode": "invalid_json"

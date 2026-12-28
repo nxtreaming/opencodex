@@ -3,8 +3,11 @@ import { accountProbeCopy } from "./account-probe-copy";
 import { shellV2Copy } from "./shell-v2-copy";
 import { codexCliUpdateCopy } from "./codex-cli-update-copy";
 import { remoteLinkDiagnosticsCopy } from "./remote-link-diagnostics-copy";
+import { logsHistoryCopy } from "./logs-history-copy";
+import { remoteLinkParityCopy } from "./remote-link-parity-copy";
 import { clientDeliveryCopy } from "./client-delivery-copy";
 import { remoteLinkChildCopy } from "./remote-link-child-copy";
+import { remoteLinkChildQuotaCopy } from "./remote-link-child-quota-copy";
 import { gatewayClientsCopy } from "./gateway-clients-copy";
 import { apiKeyPoliciesCopy } from "./api-key-policies-copy";
 import { connectionsCopy } from "./connections-copy";
@@ -168,8 +171,11 @@ export const ja: Record<TKey, string> = {
   ...shellV2Copy("ja"),
   ...codexCliUpdateCopy("ja"),
   ...remoteLinkDiagnosticsCopy("ja"),
+  ...logsHistoryCopy("ja"),
+  ...remoteLinkParityCopy("ja"),
   ...clientDeliveryCopy("ja"),
   ...remoteLinkChildCopy("ja"),
+  ...remoteLinkChildQuotaCopy("ja"),
   ...gatewayClientsCopy("ja"),
   ...apiKeyPoliciesCopy("ja"),
   ...connectionsCopy("ja"),
@@ -3383,7 +3389,7 @@ export const ja: Record<TKey, string> = {
   "anthropicGrant.unresolvedPrior": "このアカウントでの前回のリセット試行はまだ結果が確認できていません。新しい試行を始めず、前回の試行を再試行してください。",
   "anthropicGrant.expired": "前回の試行は期限内に結果を確認できませんでした。リセットを使用する前にアカウントを再読み込みしてください。",
   "anthropicGrant.identityMismatch": "このリセットは別のアカウントのものです。このダイアログを閉じてやり直してください。",
-  "resetSession.required": "このダッシュボードのログインではリセットを使用できません。ローカルのダッシュボードセッション、または ocx gui pair --origin <ダッシュボードのアドレス> でペアリングしたブラウザーが必要です。管理者トークンでは、記憶済みのデバイスでも使用できません。0.0.0.0 などループバック以外のアドレスにバインドした単独のプロキシは、どちらにも対応していません。",
+  "resetSession.required": "このダッシュボードのログインではリセットを使用できません。ローカルのダッシュボードセッション、または ocx gui pair --origin <ダッシュボードのアドレス> でペアリングしたブラウザーが必要です。管理者トークンでは、記憶済みのデバイスでも使用できません。",
   "anthropicGrant.journalBusy": "リセットジャーナルが使用中か、利用できません。リセットは使用されていません。しばらくしてから再試行してください。",
   "anthropicGrant.failed": "リセットのリクエストに失敗しました。再試行する前にアカウントを確認してください。",
   "anthropicGrant.noOperationId": "このブラウザではリクエスト ID を生成できないため、ここではリセットを使用できません。",

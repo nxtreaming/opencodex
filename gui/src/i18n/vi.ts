@@ -3,8 +3,11 @@ import { accountProbeCopy } from "./account-probe-copy";
 import { shellV2Copy } from "./shell-v2-copy";
 import { codexCliUpdateCopy } from "./codex-cli-update-copy";
 import { remoteLinkDiagnosticsCopy } from "./remote-link-diagnostics-copy";
+import { logsHistoryCopy } from "./logs-history-copy";
+import { remoteLinkParityCopy } from "./remote-link-parity-copy";
 import { clientDeliveryCopy } from "./client-delivery-copy";
 import { remoteLinkChildCopy } from "./remote-link-child-copy";
+import { remoteLinkChildQuotaCopy } from "./remote-link-child-quota-copy";
 import { gatewayClientsCopy } from "./gateway-clients-copy";
 import { apiKeyPoliciesCopy } from "./api-key-policies-copy";
 import { connectionsCopy } from "./connections-copy";
@@ -170,8 +173,11 @@ export const vi: Record<TKey, string> = {
   ...shellV2Copy("vi"),
   ...codexCliUpdateCopy("vi"),
   ...remoteLinkDiagnosticsCopy("vi"),
+  ...logsHistoryCopy("vi"),
+  ...remoteLinkParityCopy("vi"),
   ...clientDeliveryCopy("vi"),
   ...remoteLinkChildCopy("vi"),
+  ...remoteLinkChildQuotaCopy("vi"),
   ...gatewayClientsCopy("vi"),
   ...apiKeyPoliciesCopy("vi"),
   ...connectionsCopy("vi"),
@@ -3481,7 +3487,7 @@ export const vi: Record<TKey, string> = {
   "anthropicGrant.unresolvedPrior": "Một lần thử đặt lại trước đó trên tài khoản này vẫn chưa được xác nhận. Hãy thử lại lần đó thay vì bắt đầu lần mới.",
   "anthropicGrant.expired": "Không thể xác nhận lần thử trước đó kịp thời. Hãy đọc lại tài khoản trước khi dùng một lần đặt lại.",
   "anthropicGrant.identityMismatch": "Lần đặt lại đó thuộc tài khoản khác. Hãy đóng hộp thoại này và bắt đầu lại.",
-  "resetSession.required": "Phiên đăng nhập dashboard này không thể dùng các lần đặt lại. Cần có phiên dashboard cục bộ hoặc trình duyệt đã ghép nối bằng ocx gui pair --origin <địa chỉ dashboard>; token quản trị là không đủ, kể cả trên thiết bị đã ghi nhớ. Proxy độc lập gắn với địa chỉ không phải loopback như 0.0.0.0 không hỗ trợ cả hai cách.",
+  "resetSession.required": "Phiên đăng nhập dashboard này không thể dùng các lần đặt lại. Cần có phiên dashboard cục bộ hoặc trình duyệt đã ghép nối bằng ocx gui pair --origin <địa chỉ dashboard>; token quản trị là không đủ, kể cả trên thiết bị đã ghi nhớ.",
   "anthropicGrant.journalBusy": "Nhật ký đặt lại đang bận hoặc không khả dụng. Không có lần nào được sử dụng; hãy thử lại sau giây lát.",
   "anthropicGrant.failed": "Yêu cầu đặt lại thất bại. Hãy kiểm tra tài khoản trước khi thử lại.",
   "anthropicGrant.noOperationId": "Trình duyệt này không thể tạo ID yêu cầu, nên tính năng đặt lại bị tắt tại đây.",

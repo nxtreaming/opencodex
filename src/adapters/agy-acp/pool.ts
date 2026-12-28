@@ -13,6 +13,7 @@ import {
   type AccountPoolStrategy, type PoolDecision,
 } from "../../providers/account-pool/selector";
 import type { UnifiedAccountQuota } from "../../providers/quota-unified/types";
+import { featureDisabled } from "../../features/kill-switches";
 import type { OcxProviderConfig } from "../../types";
 import { agyAccountAuthority, profileNames, profileRoot, selectedName, selectionRevision } from "./profiles";
 import { agyQuotaFamily, peekAgyAccountQuota, readAgyAccountQuota, type AgyQuotaFamily, type AgyUsageDeps } from "./usage";
@@ -33,6 +34,10 @@ const cooldowns = new Map<string, { since: number; until: number }>();
 const signedOut = new Map<string, number>();
 const FAMILIES = ["gemini", "3p"] as const satisfies readonly AgyQuotaFamily[];
 const cooldownKey = (authority: string | undefined, family: AgyQuotaFamily): string => JSON.stringify([authority ?? null, family]);
+
+/** The provider as this turn may use it: with the acp-pool kill switch on, only the selected account. Read once per turn. */
+export const poolProvider = <T extends AgyPoolProvider>(provider: T): T =>
+  featureDisabled("acp-pool") ? { ...provider, accountPoolStrategy: "pinned" } : provider;
 
 export const agyPoolStrategy = (provider: AgyPoolProvider): AccountPoolStrategy => provider.accountPoolStrategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY;
 
@@ -129,6 +134,12 @@ export function chooseAgyAccount(context: AgyPoolContext, request: AgyAccountReq
     if (strategy === "round-robin") state.previous.set(family, decision.id);
   }
   return decision;
+}
+
+/** The login a turn on this account starts with. What the turn learns says nothing about one that replaced it meanwhile. */
+export function agyPoolLogin(context: AgyPoolContext, account: string): string | undefined {
+  const { config, root } = resolve(context);
+  return agyAccountAuthority(account, config, root);
 }
 
 /** Record a quota refusal, so the next choices skip this account for this model group until it resets. */

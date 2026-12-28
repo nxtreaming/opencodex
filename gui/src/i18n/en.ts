@@ -3,8 +3,11 @@ import { accountProbeCopy } from "./account-probe-copy";
 import { shellV2Copy } from "./shell-v2-copy";
 import { codexCliUpdateCopy } from "./codex-cli-update-copy";
 import { remoteLinkDiagnosticsCopy } from "./remote-link-diagnostics-copy";
+import { logsHistoryCopy } from "./logs-history-copy";
+import { remoteLinkParityCopy } from "./remote-link-parity-copy";
 import { clientDeliveryCopy } from "./client-delivery-copy";
 import { remoteLinkChildCopy } from "./remote-link-child-copy";
+import { remoteLinkChildQuotaCopy } from "./remote-link-child-quota-copy";
 import { gatewayClientsCopy } from "./gateway-clients-copy";
 import { apiKeyPoliciesCopy } from "./api-key-policies-copy";
 import { connectionsCopy } from "./connections-copy";
@@ -170,8 +173,11 @@ export const en = {
   ...shellV2Copy("en"),
   ...codexCliUpdateCopy("en"),
   ...remoteLinkDiagnosticsCopy("en"),
+  ...logsHistoryCopy("en"),
+  ...remoteLinkParityCopy("en"),
   ...clientDeliveryCopy("en"),
   ...remoteLinkChildCopy("en"),
+  ...remoteLinkChildQuotaCopy("en"),
   ...gatewayClientsCopy("en"),
   ...apiKeyPoliciesCopy("en"),
   ...connectionsCopy("en"),
@@ -3569,7 +3575,7 @@ export const en = {
   "anthropicGrant.unresolvedPrior": "An earlier reset attempt on this account is not confirmed yet. Retry that attempt instead of starting a new one.",
   "anthropicGrant.expired": "The earlier attempt could not be confirmed in time. Re-read the account before using a reset.",
   "anthropicGrant.identityMismatch": "That reset belongs to another account. Close this dialog and start again.",
-  "resetSession.required": "This dashboard sign-in cannot use resets. They need a local dashboard session or a browser paired with ocx gui pair --origin <dashboard address>; the admin token is not enough, even on a remembered device. A standalone proxy bound to a non-loopback address such as 0.0.0.0 supports neither.",
+  "resetSession.required": "This dashboard sign-in cannot use resets. They need a local dashboard session or a browser paired with ocx gui pair --origin <dashboard address>; the admin token is not enough, even on a remembered device.",
   "anthropicGrant.journalBusy": "The reset journal is busy or unavailable. Nothing was used; try again in a moment.",
   "anthropicGrant.failed": "The reset request failed. Check the account before trying again.",
   "anthropicGrant.noOperationId": "This browser cannot generate a request ID, so resets are disabled here.",

@@ -3,8 +3,11 @@ import { accountProbeCopy } from "./account-probe-copy";
 import { shellV2Copy } from "./shell-v2-copy";
 import { codexCliUpdateCopy } from "./codex-cli-update-copy";
 import { remoteLinkDiagnosticsCopy } from "./remote-link-diagnostics-copy";
+import { logsHistoryCopy } from "./logs-history-copy";
+import { remoteLinkParityCopy } from "./remote-link-parity-copy";
 import { clientDeliveryCopy } from "./client-delivery-copy";
 import { remoteLinkChildCopy } from "./remote-link-child-copy";
+import { remoteLinkChildQuotaCopy } from "./remote-link-child-quota-copy";
 import { gatewayClientsCopy } from "./gateway-clients-copy";
 import { apiKeyPoliciesCopy } from "./api-key-policies-copy";
 import { connectionsCopy } from "./connections-copy";
@@ -169,8 +172,11 @@ export const de: Record<TKey, string> = {
   ...shellV2Copy("de"),
   ...codexCliUpdateCopy("de"),
   ...remoteLinkDiagnosticsCopy("de"),
+  ...logsHistoryCopy("de"),
+  ...remoteLinkParityCopy("de"),
   ...clientDeliveryCopy("de"),
   ...remoteLinkChildCopy("de"),
+  ...remoteLinkChildQuotaCopy("de"),
   ...gatewayClientsCopy("de"),
   ...apiKeyPoliciesCopy("de"),
   ...connectionsCopy("de"),
@@ -2785,7 +2791,7 @@ export const de: Record<TKey, string> = {
   "anthropicGrant.unresolvedPrior": "Ein früherer Rücksetzungsversuch für dieses Konto ist noch nicht bestätigt. Wiederhole diesen Versuch, statt einen neuen zu starten.",
   "anthropicGrant.expired": "Der frühere Versuch konnte nicht rechtzeitig bestätigt werden. Lies das Konto erneut, bevor du eine Rücksetzung verwendest.",
   "anthropicGrant.identityMismatch": "Diese Rücksetzung gehört zu einem anderen Konto. Schließe diesen Dialog und starte erneut.",
-  "resetSession.required": "Mit dieser Dashboard-Anmeldung können keine Rücksetzungen verwendet werden. Dafür ist eine lokale Dashboard-Sitzung oder ein mit ocx gui pair --origin <Dashboard-Adresse> gekoppelter Browser nötig; das Admin-Token reicht nicht aus, auch nicht auf einem gemerkten Gerät. Ein eigenständiger Proxy, der an eine Nicht-Loopback-Adresse wie 0.0.0.0 gebunden ist, unterstützt beides nicht.",
+  "resetSession.required": "Mit dieser Dashboard-Anmeldung können keine Rücksetzungen verwendet werden. Dafür ist eine lokale Dashboard-Sitzung oder ein mit ocx gui pair --origin <Dashboard-Adresse> gekoppelter Browser nötig; das Admin-Token reicht nicht aus, auch nicht auf einem gemerkten Gerät.",
   "anthropicGrant.journalBusy": "Das Rücksetzungsjournal ist ausgelastet oder nicht verfügbar. Es wurde nichts verbraucht; versuche es in einem Moment erneut.",
   "anthropicGrant.failed": "Die Rücksetzungsanfrage ist fehlgeschlagen. Prüfe das Konto, bevor du es erneut versuchst.",
   "anthropicGrant.noOperationId": "Dieser Browser kann keine Anfrage-ID erzeugen. Rücksetzungen sind hier daher deaktiviert.",

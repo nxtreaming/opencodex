@@ -3,8 +3,11 @@ import { accountProbeCopy } from "./account-probe-copy";
 import { shellV2Copy } from "./shell-v2-copy";
 import { codexCliUpdateCopy } from "./codex-cli-update-copy";
 import { remoteLinkDiagnosticsCopy } from "./remote-link-diagnostics-copy";
+import { logsHistoryCopy } from "./logs-history-copy";
+import { remoteLinkParityCopy } from "./remote-link-parity-copy";
 import { clientDeliveryCopy } from "./client-delivery-copy";
 import { remoteLinkChildCopy } from "./remote-link-child-copy";
+import { remoteLinkChildQuotaCopy } from "./remote-link-child-quota-copy";
 import { gatewayClientsCopy } from "./gateway-clients-copy";
 import { apiKeyPoliciesCopy } from "./api-key-policies-copy";
 import { connectionsCopy } from "./connections-copy";
@@ -166,8 +169,11 @@ export const es = {
   ...shellV2Copy("es"),
   ...codexCliUpdateCopy("es"),
   ...remoteLinkDiagnosticsCopy("es"),
+  ...logsHistoryCopy("es"),
+  ...remoteLinkParityCopy("es"),
   ...clientDeliveryCopy("es"),
   ...remoteLinkChildCopy("es"),
+  ...remoteLinkChildQuotaCopy("es"),
   ...gatewayClientsCopy("es"),
   ...apiKeyPoliciesCopy("es"),
   ...connectionsCopy("es"),
@@ -3547,7 +3553,7 @@ export const es = {
   "anthropicGrant.unresolvedPrior": "Aún no se confirma un intento anterior de restablecimiento en esta cuenta. Reintenta esa operación antes de iniciar otra.",
   "anthropicGrant.expired": "El primer intento no pudo ser confirmado a tiempo. Vuelva a leer la cuenta antes de usar un restablecimiento.",
   "anthropicGrant.identityMismatch": "Ese restablecimiento pertenece a otra cuenta. Cierre este cuadro de diálogo y vuelva a empezar.",
-  "resetSession.required": "Este inicio de sesión del panel no puede usar restablecimientos. Se necesita una sesión local del panel o un navegador emparejado con ocx gui pair --origin <dirección del panel>; el token de administrador no basta, ni siquiera en un dispositivo recordado. Un proxy independiente vinculado a una dirección que no es de loopback, como 0.0.0.0, no admite ninguna de las dos opciones.",
+  "resetSession.required": "Este inicio de sesión del panel no puede usar restablecimientos. Se necesita una sesión local del panel o un navegador emparejado con ocx gui pair --origin <dirección del panel>; el token de administrador no basta, ni siquiera en un dispositivo recordado.",
   "anthropicGrant.journalBusy": "El diario de reinicio está ocupado o no disponible. No se usó nada; inténtalo de nuevo en un momento.",
   "anthropicGrant.failed": "La solicitud de restablecimiento falló. Revisa la cuenta antes de volver a intentarlo.",
   "anthropicGrant.noOperationId": "Este navegador no puede generar un ID de solicitud, por lo que los restablecimientos se desactivan aquí.",
